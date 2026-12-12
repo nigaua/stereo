@@ -15,5 +15,14 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          maplibre: ['maplibre-gl'],
+          vendor: ['react', 'react-dom', 'motion', '@supabase/supabase-js', 'qrcode.react'],
+        },
+      },
+    },
   },
 });

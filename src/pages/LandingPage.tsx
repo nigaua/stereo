@@ -1,230 +1,191 @@
-import { ArrowRight, Check, GitBranch, Layers, Terminal } from 'lucide-react';
-import { Navbar } from '@/components/layout/Navbar';
+import { motion } from 'motion/react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Clock,
+  Compass,
+  LayoutDashboard,
+  ScanLine,
+  Sliders,
+} from 'lucide-react';
+import { FestivalMap3D } from '@/components/map/FestivalMap3D';
+import type { AppRoute } from '@/components/layout/TopChrome';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
+import { Card, CardContent } from '@/components/ui/Card';
+import { formatHHMM } from '@/data/festivalMapGeo';
+import { computeSponsorMetrics } from '@/engine/redistributionEngine';
+import { useFestival } from '@/store/festivalStore';
+
+const SPRING = { type: 'spring' as const, bounce: 0, duration: 0.38 };
 
 export interface LandingPageProps {
-  onOpenApp: () => void;
+  onNavigate: (route: AppRoute) => void;
 }
 
-const swatchTokens = [
-  { name: 'Canvas', token: '--color-canvas', hex: '#F8F9FA', swatchClass: 'bg-canvas' },
-  { name: 'Surface', token: '--color-surface', hex: '#FFFFFF', swatchClass: 'bg-surface' },
-  { name: 'Ink', token: '--color-ink', hex: '#14161A', swatchClass: 'bg-ink' },
-  { name: 'Accent', token: '--color-accent', hex: '#2F5BD3', swatchClass: 'bg-accent' },
-];
+export function LandingPage({ onNavigate }: LandingPageProps) {
+  const { state } = useFestival();
+  const metrics = computeSponsorMetrics(state);
 
-const ownershipRows = [
-  {
-    surface: 'Landing Surface',
-    route: '/',
-    files: 'src/pages/LandingPage.tsx',
-    status: 'Owner A',
-    tone: 'accent' as const,
-  },
-  {
-    surface: 'App Workspace',
-    route: '/app',
-    files: 'src/pages/AppPage.tsx',
-    status: 'Owner B',
-    tone: 'success' as const,
-  },
-  {
-    surface: 'Design Tokens & Primitives',
-    route: 'Shared',
-    files: 'DESIGN.md, src/index.css, src/components/ui/*',
-    status: 'PR to main',
-    tone: 'neutral' as const,
-  },
-];
-
-const guardrails = [
-  'Single brand accent (#2F5BD3) with neutral cool-gray hierarchy',
-  'Geist for display/UI copy and Geist Mono with tabular-nums for data',
-  '1px structural borders first, neutral whisper shadows second',
-  'Zero pure black, zero neon glow effects, zero Inter fallback',
-];
-
-export function LandingPage({ onOpenApp }: LandingPageProps) {
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas text-ink">
-      <Navbar currentPath="/" onNavigate={(path) => (path === '/app' ? onOpenApp() : undefined)} />
-
+    <div className="flex min-h-[calc(100dvh-56px)] flex-col bg-canvas text-ink">
       <main className="flex-1">
-        {/* Asymmetric Split Hero (7 / 5 ratio) */}
+        {/* Asymmetric Thesis First Viewport — Live Mechanism + 3D Resort Map */}
         <section className="border-b border-border bg-surface">
-          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-12 lg:items-center lg:gap-12 lg:px-8">
-            <div className="flex flex-col items-start gap-6 lg:col-span-7">
-              <Badge tone="accent" className="font-mono">
-                DESIGN.md + Vite + Tailwind v4
-              </Badge>
-
-              <h1 className="text-[clamp(2.25rem,4.2vw,3.375rem)] font-semibold leading-[1.08] tracking-[-0.03em] text-ink">
-                Stereo foundation, calibrated for shipping in parallel.
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-12 lg:items-center lg:gap-12 lg:px-8">
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={SPRING}
+              className="flex flex-col items-start gap-5 lg:col-span-5"
+            >
+              <h1 className="text-[clamp(2.15rem,4vw,3.25rem)] font-semibold leading-[1.07] tracking-[-0.03em] text-ink">
+                Prinde activitatea dintre concerte fără să pierzi show-ul.
               </h1>
 
-              <p className="max-w-[56ch] text-base leading-relaxed text-ink-secondary">
-                Shared visual tokens, accessible UI primitives, and clean ownership boundaries
-                between the landing page and application workspace. Start from a consistent base
-                without merge friction.
+              <p className="max-w-[54ch] text-base leading-relaxed text-ink-secondary">
+                SetRoute verifică timpii de mers pe jos, cozile live și cutoff-ul de check-in
+                pentru toată gașca. Când singurul slot compatibil e plin, caută o rocadă voluntară
+                cu un grup flexibil care preferă să intre mai devreme — protejând ambele rezervări.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Button size="lg" onClick={onOpenApp}>
-                  Open Workspace
-                  <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
+                <Button size="lg" onClick={() => onNavigate('/fan')}>
+                  <Compass className="h-4 w-4" strokeWidth={1.85} />
+                  Deschide Fan Planner
+                  <ArrowRight className="h-4 w-4" strokeWidth={1.85} />
                 </Button>
-                <a
-                  href="#tokens"
-                  className="inline-flex h-11 items-center rounded-md px-4 text-sm font-medium text-ink-secondary transition-colors duration-150 hover:bg-surface-subtle hover:text-ink"
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => onNavigate('/organizer')}
                 >
-                  Inspect tokens
-                </a>
+                  <LayoutDashboard className="h-4 w-4" strokeWidth={1.85} />
+                  Organizer Dashboard
+                </Button>
               </div>
-            </div>
 
-            {/* Live Token Specimen Card */}
-            <div className="lg:col-span-5">
-              <Card elevated className="overflow-hidden">
-                <div className="flex items-center justify-between border-b border-border bg-surface-subtle/60 px-5 py-3">
-                  <span className="font-mono text-xs font-medium text-ink-secondary">
-                    src/index.css
+              {/* Dark Navy Stage Pitch Block (matching SetRoute Pitch Deck visual language) */}
+              <div className="mt-2 w-full rounded-xl bg-ink p-4 text-white shadow-sm">
+                <div className="flex items-center justify-between text-xs text-white/70">
+                  <span className="font-mono">LIVE STATE · {formatHHMM(state.clockMinutes)}</span>
+                  <span className="font-mono tabular-nums">
+                    {metrics.totalBookedPlaces} locuri rezervate · {metrics.verifiedVisits} check-ins
                   </span>
-                  <Badge tone="success">Synced</Badge>
                 </div>
+                <p className="mt-2 text-xs leading-relaxed text-white/90">
+                  „Se eliberează patru locuri la 19:20 la un stand video. Noi putem ajunge abia la
+                  19:35, dar o altă gașcă de la 19:50 ar intra mai devreme. SetRoute cere acordul
+                  ambelor grupuri și ne găsește loc fără să ratăm concertul.”
+                </p>
+              </div>
+            </motion.div>
 
-                <CardContent className="flex flex-col gap-5 pt-5">
-                  <div className="grid grid-cols-2 gap-3">
-                    {swatchTokens.map((item) => (
-                      <div
-                        key={item.token}
-                        className="flex items-center gap-3 rounded-md border border-border bg-canvas p-2.5"
-                      >
-                        <span
-                          className={`h-8 w-8 shrink-0 rounded-sm border border-border-strong ${item.swatchClass}`}
-                          aria-hidden="true"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold text-ink">{item.name}</p>
-                          <p className="font-mono text-[11px] tabular-nums text-ink-muted">
-                            {item.hex}
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="rounded-md border border-border bg-canvas p-4">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-sm font-semibold tracking-[-0.015em] text-ink">
-                        Geist + Geist Mono
-                      </span>
-                      <span className="font-mono text-xs tabular-nums text-ink-muted">
-                        16px / 1.6
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
-                      Crisp UI labels paired with tabular monospace numbers for metrics, branches,
-                      and build artifacts.
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
+            {/* Live Interactive 3D Map right in the First Viewport */}
+            <div className="lg:col-span-7">
+              <FestivalMap3D
+                state={state}
+                currentGroupZoneId="solaris-side"
+                routePreview={{
+                  fromZoneId: 'solaris-side',
+                  viaZoneId: 'booth-east',
+                  toZoneId: 'nebula-arena',
+                }}
+                onSelectZone={() => onNavigate('/fan')}
+              />
             </div>
           </div>
         </section>
 
-        {/* Asymmetric 2-Column Section: Parallel Ownership + Design Guardrails */}
-        <section id="ownership" className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
-          <div className="grid gap-8 lg:grid-cols-12">
-            <div className="lg:col-span-7">
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-2 text-ink-muted">
-                    <GitBranch className="h-4 w-4" strokeWidth={1.75} />
-                    <span className="font-mono text-xs uppercase tracking-wider">
-                      Parallel Git Layout
-                    </span>
-                  </div>
-                  <CardTitle>Separate surfaces to avoid merge conflicts</CardTitle>
-                  <CardDescription>
-                    Split branches by page boundary while consuming identical tokens and UI
-                    primitives.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <div className="divide-y divide-border rounded-md border border-border">
-                    {ownershipRows.map((row) => (
-                      <div
-                        key={row.surface}
-                        className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <p className="text-sm font-semibold text-ink">{row.surface}</p>
-                            <span className="font-mono text-xs text-ink-muted">{row.route}</span>
-                          </div>
-                          <p className="mt-0.5 truncate font-mono text-xs text-ink-secondary">
-                            {row.files}
-                          </p>
-                        </div>
-                        <Badge tone={row.tone} className="w-fit shrink-0">
-                          {row.status}
-                        </Badge>
-                      </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
+        {/* Role Entry Strip — Direct Jump to Every Client & Organizer Screen */}
+        <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+          <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-xl font-semibold tracking-[-0.02em] text-ink">
+              Toate suprafețele aplicației (sincronizate în timp real)
+            </h2>
+            <span className="font-mono text-xs text-ink-muted">
+              Deschide pe două telefoane + laptopul organizatorului
+            </span>
+          </div>
 
-            <div id="tokens" className="flex flex-col gap-6 lg:col-span-5">
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-2 text-ink-muted">
-                    <Layers className="h-4 w-4" strokeWidth={1.75} />
-                    <span className="font-mono text-xs uppercase tracking-wider">
-                      DESIGN.md Rules
-                    </span>
+          <div className="grid gap-4 md:grid-cols-12">
+            <Card
+              onClick={() => onNavigate('/fan')}
+              className="cursor-pointer transition-colors hover:border-accent md:col-span-5"
+            >
+              <CardContent className="flex h-full flex-col justify-between gap-4 p-5">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <Badge tone="accent">Client · Fan</Badge>
+                    <ArrowUpRight className="h-4 w-4 text-ink-muted" strokeWidth={1.75} />
                   </div>
-                  <CardTitle>Enforced visual guardrails</CardTitle>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <ul className="flex flex-col gap-3">
-                    {guardrails.map((rule) => (
-                      <li key={rule} className="flex items-start gap-2.5 text-sm text-ink-secondary">
-                        <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm bg-accent-soft text-accent">
-                          <Check className="h-3.5 w-3.5" strokeWidth={2} />
-                        </span>
-                        <span>{rule}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </CardContent>
-              </Card>
+                  <h3 className="mt-3 text-base font-semibold text-ink">
+                    Planificator AI, Hartă 3D &amp; Pass QR
+                  </h3>
+                  <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
+                    Input natural în română, traseu 3D calculat între scene, intrare în Standby și
+                    acceptare în timp real a ofertelor de redistribuire (`/fan` &amp; `/fan/pass`).
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-medium text-accent">/fan →</span>
+              </CardContent>
+            </Card>
 
-              <Card className="bg-surface-subtle/60">
-                <CardContent className="flex items-start gap-3 p-5">
-                  <Terminal className="mt-0.5 h-4 w-4 shrink-0 text-ink-secondary" strokeWidth={1.75} />
-                  <div className="min-w-0 text-xs leading-relaxed text-ink-secondary">
-                    <p className="font-medium text-ink">Teammate onboarding</p>
-                    <p className="mt-1 font-mono text-[11px] text-ink-secondary">
-                      git clone https://github.com/nigaua/stereo.git &amp;&amp; npm install &amp;&amp; npm run dev
-                    </p>
+            <Card
+              onClick={() => onNavigate('/organizer')}
+              className="cursor-pointer transition-colors hover:border-accent md:col-span-4"
+            >
+              <CardContent className="flex h-full flex-col justify-between gap-4 p-5">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <Badge tone="neutral">Organizator &amp; Simulator</Badge>
+                    <Sliders className="h-4 w-4 text-ink-muted" strokeWidth={1.75} />
                   </div>
-                </CardContent>
-              </Card>
-            </div>
+                  <h3 className="mt-3 text-base font-semibold text-ink">
+                    Command Center &amp; World Telemetry
+                  </h3>
+                  <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
+                    Modifică live cozile la restaurante, locurile libere, anulările, walk-ins,
+                    ceasul serii și întârzierile la concerte (`/organizer`).
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-medium text-accent">/organizer →</span>
+              </CardContent>
+            </Card>
+
+            <Card
+              onClick={() => onNavigate('/staff')}
+              className="cursor-pointer transition-colors hover:border-accent md:col-span-3"
+            >
+              <CardContent className="flex h-full flex-col justify-between gap-4 p-5">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <Badge tone="success">Staff &amp; Sponsor</Badge>
+                    <ScanLine className="h-4 w-4 text-ink-muted" strokeWidth={1.75} />
+                  </div>
+                  <h3 className="mt-3 text-base font-semibold text-ink">
+                    Gate Check-In &amp; ROI
+                  </h3>
+                  <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
+                    Validează codurile `SR-XXXX`, separă rezervații de cei prezenți efectiv și
+                    blochează scanările repetate.
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-medium text-accent">/staff →</span>
+              </CardContent>
+            </Card>
           </div>
         </section>
       </main>
 
       <footer className="border-t border-border bg-surface">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-          <span className="font-medium text-ink-secondary">Stereo</span>
-          <span className="font-mono tabular-nums">
-            Vite + React + Tailwind v4 &middot; Deployed on Vercel
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-4 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+          <span className="inline-flex items-center gap-2 font-medium text-ink-secondary">
+            <span>SetRoute · STEREO Hackstage 04 Live &amp; Festivals</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+            <Clock className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Edi + Andrew · Bucharest
           </span>
         </div>
       </footer>
