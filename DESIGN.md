@@ -1,54 +1,88 @@
-# Design System: SetRoute · NIBIRU Live Activity Pass
+# Design System: SetRoute · "Road Sticker Sheet"
 
-> Single source of truth for **SetRoute** across its strictly separated real-world surfaces for the NIBIRU Sponsor Video Booth (**"Filming Your Own Music Video"**):
-> 1. **Fan Mobile PWA (`/app` & `/app/pass/:code`)** — Romanian Plan Input, Standby FIFO & Digital QR Pass
-> 2. **Staff Booth Operator Console (`/staff`)** — Landscape Tablet Gate Scanner, Sponsor KPIs & Redistribution Reasoning
-> 3. **Stage Ops Control (`/ops` & `/staff` Live Clock Drawer)** — Live Festival Clock, Stage Schedule & Synchronized Reset
-> 4. **LAN Presenter Dual-QR Screen (`/qr`)** — Side-by-Side Stage-Scannable Fan & Staff Entry QRs
+> Single source of truth for the SetRoute visual world, derived from the official logo: a halftone asphalt road shaped like an **S** with white dashed lanes and a **green route arrow**, next to cracked **hot-pink bubble lettering** outlined in **ultramarine**, all die-cut like stickers.
 
----
+**Logo assets** (`public/brand/`): `setroute-logo.jpg` is the master artwork (on black). `setroute-logo-480.webp` / `setroute-logo-960.webp` are the transparent cut-outs used in the UI (aspect 960:629, background knocked out by an edge flood-fill so the black road interior is kept). Also `icon-192.png`, `../favicon-64.png`, `../apple-touch-icon.png` (S mark only) and `og-image.jpg` (social card). Never redraw, recolor, tilt or crop the wordmark; use `BrandLogo`.
 
-## 1. Physical Scene & Strict Surface Separation
+Surfaces (all share one world):
 
-- **Root Redirect (`/` → `/app`):** Never renders a role-selector landing page or client/staff toggle. Visitors arrive directly on the participant experience.
-- **Fan Mobile Surface (`/app` & `/app/pass/:code`):** Used outdoors at dusk and night at a large music festival (**NIBIRU** scale), one-handed on a smartphone (`max-w-md` centered mobile frame). Zero admin chrome, zero simulation toggles, zero role switchers. Supports natural-language Romanian plan parsing, editable constraint chips (including optional onward concert), backend walking-time evaluations for `West Booth` and `East Booth`, live 120-second dual-consent swap offers, and Apple-Wallet-style digital passes with 4-character check-in codes (`W401`, `E892`).
-- **Staff Tablet Console (`/staff`):** Used on an iPad/tablet in landscape (`max-w-7xl`) at the sponsor booth gate to monitor Sponsor KPIs (`Locuri Rezervate`, `Prezență Verificată`, `Vizitatori din Standby`), inspect protected-booking locks (`BLOCAT & PROTEJAT`) during pending 1-hop swaps, verify actual arriving party headcount (`1..4`) with idempotent duplicate-scan protection, record direct walk-ins before cutoff, and audit live FIFO standby route math.
-- **Stage Ops Control (`/ops` & Discreet Clock Trigger on `/staff`):** Toggled discreetly by clicking the live festival clock in the `/staff` header or opened standalone at `/ops`. Controls the festival clock (`19:05`, `19:14`, `19:43`, custom `HH:MM`), live `Side Stage` and `Main Stage` show times, 1-click 120-second offer expiry, and 1-click synchronized `resetEpoch` hard reset over SSE.
-- **Presenter QR Projection (`/qr`):** Projected on stage with two pure-white quiet-zone QR cards (`Fan QR — SetRoute Client` → `${baseUrl}/app` and `Staff QR — Booth Console` → `${baseUrl}/staff`), auto-detecting the server's LAN IPv4 origin when opened from `localhost` and supporting live tunnel URL overrides.
+| Route | Surface | Mode | Motion budget |
+|---|---|---|---|
+| `/` · `/app` | Fan flow: Lineup → Program → Hartă (3D map + ranking + route pass) | Operate | Full: Drive, Slap, Flip, Swing, road wipes, 3D fly-over |
+| `/qr` | Presenter screen with two scannable QR stickers | Persuade / Experience | Cinematic intro (~4.2s) + idle cruise, replayable |
+| `/staff` | Venue manager console (picker + live control panel) | Operate | Calm: Flip numbers, Slap on publish, sliding status |
 
 ---
 
-## 2. Unified Dark NIBIRU Color Architecture
+## 1. Color (Full palette on asphalt)
 
-All surfaces share a unified high-contrast night-festival dark palette optimized for outdoor glare and dark-room stage projection (zero purple accents, zero gradient text, zero decorative grid overlays):
+Tokens live in `src/index.css` `@theme`; raw hex for canvas/Three.js lives in `src/design/brand.ts` (`BRAND`).
 
-| CSS Token | Name | Value | Functional Role |
-| :--- | :--- | :--- | :--- |
-| `--color-night-bg` | Coastal Night | `#080A10` | Base viewport canvas across all routes (never pure `#000000`) |
-| `--color-night-surface` | Obsidian Slate | `#101522` | Primary cards, headers, session panels, modal surfaces |
-| `--color-night-elevated` | Elevated Slate | `#171E2E` | Interactive controls, nested route blocks, active chips |
-| `--color-border` | Specular Hairline | `rgba(255, 255, 255, 0.10)` | `1px` structural card and section dividers |
-| `--color-border-strong` | Active Edge | `rgba(255, 255, 255, 0.18)` | Input borders, interactive button outlines |
-| `--color-night-ink` | Crisp Starlight | `#F8FAFC` | Primary headings, booth names, pass codes, KPI figures |
-| `--color-night-secondary` | Cool Mist | `#94A3B8` | Walking math explanations, labels, secondary metadata |
-| `--color-night-muted` | Dim Slate | `#64748B` | Captions, historical audit rows, disabled states |
-| `--color-night-cobalt` | Electric Cobalt | `#3B82F6` | Primary CTAs, active clock presets, direct walk-in badges |
-| `--color-night-emerald` | Gate Emerald | `#10B981` | Eligible routes, concert reserve margin, verified check-in, SSE live |
-| `--color-night-amber` | Stage Amber | `#F59E0B` | Protected booking lock (`E892`), 120s pending swap countdown, standby |
-| `--color-night-coral` | Signal Coral | `#EF4444` | Passed check-in cutoff, duplicate scan block, schedule conflict alert |
+| Token | Hex | Role |
+|---|---|---|
+| `asphalt` | `#121212` | Page ground, with a fixed halftone dot screen + grain |
+| `asphalt-raised` / `asphalt-high` | `#1C1C1E` / `#2A2A2D` | Inset surfaces, inactive signs |
+| `paper` / `paper-dim` | `#FBF8F2` / `#E9E4DA` | Sticker faces, die-cut edges, inner panels |
+| `lane` | `#F2EFE8` | Primary text on asphalt, dashed lane lines |
+| `ink` / `ink-2` | `#121212` / `#A8A39A` | Text on stickers / secondary text on asphalt |
+| `pink` | `#FF3E8E` | Brand, selected artists, headlines, Main Stage, Merch |
+| `ultramarine` | `#2E33E6` | Logo outline, focus ring, Side Stage, Entertainment, stamps |
+| `arrow` | `#2DBE4E` | **The only primary action**; LIVE; "fits"; route lines |
+| `signal` | `#FFD23F` | Warnings, caution tape, budget sign, Pulse Stage, Food |
+| `mint` | `#7CF0A6` | Bar & Chill |
+| `stop` | `#FF5A1F` | Blocked / doesn't fit / errors (always with the stop-sign icon) |
 
----
+Rules:
+- Text on pink, green, yellow, mint and stop is always `ink` (5.6:1 to 12:1). White text only on ultramarine (7.7:1).
+- Green means go. It is never decorative and never used for a stage.
+- `night-*` names in `@theme` are legacy aliases mapped onto the palette above; don't use them in new code.
 
-## 3. Typography & Data Legibility
+## 2. Typography (self-hosted via `@fontsource`)
 
-- **UI & Display (`--font-sans`):** `Geist` — tight display tracking (`-0.025em`) on console titles and digital pass headers; crisp `14px–16px` body legibility for Romanian explanations while preserving English proper nouns (`Side Stage`, `Main Stage`, `Plaza`, `West Booth`, `East Booth`).
-- **Time, Codes & Telemetry (`--font-mono`):** `Geist Mono` with `font-variant-numeric: tabular-nums` — mandatory on festival clocks (`19:05`), session windows (`19:20 – 19:30`), cutoff badges (`Cutoff 19:17`), walking timelines (`19:30 Side Stage -> 19:35 East Booth`), 120s offer countdowns, KPI counters (`8/8`), and 4-character pass codes (`W401`, `E892`).
-- **QR Code Quiet Zones:** All scannable QR blocks (`FanPassPage` and `PresenterQrPage`) render `#080A10` modules on pure `#FFFFFF` quiet-zone cards for instant camera recognition at distance.
+| Role | Face | Usage |
+|---|---|---|
+| Display | **Bagel Fat One** (`font-display`, `BubbleText`) | Screen headlines and sheet titles. Pink fill + ultramarine ring + paper die-cut ring (`BUBBLE_SHADOW`), echoing the logo lettering. The logo itself is always the artwork, never typeset |
+| UI / body | **Overpass Variable** (`font-sans`) | Open-source Highway Gothic: all UI text, extrabold for sign labels |
+| Data | **Overpass Mono** (`font-mono`, tabular) | Times, minutes, queues, pass codes, zoom % |
 
----
+Body ≥ 15–16px on mobile, data ≥ 12px. Sign labels are uppercase with 0.06–0.1em tracking.
 
-## 4. Ergonomics, Motion & Accessibility
+## 3. Materials & components (`src/components/brand/`)
 
-- **Touch & Operator Ergonomics:** Interactive buttons, headcount selectors, and form inputs maintain `min-h-[42px]` to `min-h-[46px]` targets with immediate press feedback (`active:scale-[0.97]`).
-- **Real-Time State Clarity:** Every mutation broadcasts an authoritative SQLite `FestivalSnapshot` over SSE (`/api/events`), updating KPIs, dual-consent badges, countdown timers, and `resetEpoch` navigation without page reloads.
-- **Accessibility:** Semantic `role="dialog"`, `role="alert"`, and `role="status"` regions for check-in results and withdrawn-offer alerts; honors `prefers-reduced-motion: reduce` and `prefers-reduced-transparency: reduce`.
+- **Sticker** (`.sticker` + tone face): paper/pink/green/yellow/blue face, 3px paper die-cut edge, soft offset drop. Deterministic tilt `tiltFor(id)` (±1–2°). Pink stickers get `.crackle` (paper cracks like the logo letters).
+- **Road sign** (`.road-sign .sign-{tone}`): colored face, inset contrasting border line, drop shadow. Used for buttons, tabs, budget, free windows, rank numbers, category tiles.
+- **Road spine** (`.road-spine`): vertical asphalt road with white edges and a dashed lane. The lineup and program timelines hang stickers off it via connector pins.
+- **Stamp** (`.stamp`): ultramarine ink stamp ("NU RATEZ", "PROTEJAT", LIVE status).
+- **Caution tape** (`.caution-tape`): overlaps / conflicts.
+- **BrandLogo / LogoSticker**: the official artwork (transparent WebP, `srcset` 480/960) for headers, the map loader and the `/qr` stage. The 3D entrance gate carries it as a canvas texture (`createLogoSignTexture`).
+- **RoadProgress**: Lineup → Program → Hartă journey strip; the green fill drives between stops.
+- **FlipNumber**: odometer digits (baseline-safe, screen readers get the plain value).
+- **RoadIcons**: custom 2px-stroke icon set (burger, wheel, WC, cocktail, bag, walk, queue, clock, stop, pin, stage, wave, U-turn, route arrow, LIVE beacon). **No emoji in UI.**
+
+## 4. Motion grammar (`src/design/motion.ts`)
+
+| Verb | Spec | Where |
+|---|---|---|
+| **Drive** | `cubic-bezier(.65,0,.35,1)`, 0.6–0.9s, SVG `pathLength` / `clip-path` | Road wipe page transitions, `/qr` logo reveal, 3D route draw-on, RoadProgress fill |
+| **Slap** | spring 520 / 22 | Selecting artists (+ stamp thunk), itinerary stops, category tiles, staff LIVE stamp |
+| **Flip** | 460ms expo-out per digit | Counts, budgets, minutes, queues |
+| **Swing** | spring 140 / 9 from the sign's post | Free-window signs, festival exit sign on `/qr` |
+
+`/qr` intro timeline: the logo appears center stage. The road S rises out of the asphalt behind a green drive line (0.35s), then the "etRoute" lettering wipes in with a slap (1.3s). Both are clipped layers of the same artwork. The logo then travels into the header (2.55s) → exit sign swings (2.95s) → QR stickers peel on from both sides (3.25s / 3.45s) → a QR scan sweep runs every 6.5s. Auto-replays after 90s idle; "Reia intro-ul" replays on demand.
+
+3D map: 1.7s eased fly-over on open, route tubes grow along their length (750ms, staggered), rendering pauses while off-screen.
+
+**Reduced motion:** `useBrandMotion()` swaps every transition for an instant/opacity variant; road wipes and the `/qr` intro are skipped (static poster); decorative CSS loops (`anim-*`) stop. State changes stay visible.
+
+## 5. Accessibility & ergonomics
+
+- Touch targets ≥ 44px (steppers 48px, primary actions 50–58px).
+- Global `:focus-visible` ring: 3px ultramarine, 3px offset.
+- Venue cards are `<article>`s with separate select and add buttons (no nested interactive elements).
+- Live/status messages use `role="status"` / `aria-live="polite"`; route errors use `role="alert"`.
+- QR codes are always `#121212` on a pure `#FFFFFF` quiet zone with no overlays at rest.
+
+## 6. Performance
+
+- The 3D map (`MapExplorerView`) is lazy-loaded; first load ships ~332 KB JS instead of ~1 MB.
+- Fonts are self-hosted (latin + latin-ext subsets for Romanian diacritics), with no CDN round trip.

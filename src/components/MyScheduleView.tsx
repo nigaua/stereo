@@ -1,24 +1,25 @@
 import { motion } from 'motion/react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Clock,
-  Compass,
-  Music2,
-  Sparkles,
-  Waves,
-} from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import type { ArtistSet } from '@/data/mockLineup';
 import {
   buildScheduleTimeline,
   formatArtistCountRo,
-  formatFreeWindowHeader,
   type FreeWindow,
 } from '@/lib/schedule';
-import { STAGE_STYLES } from '@/components/ArtistCard';
+import { StageChip } from '@/components/ArtistCard';
+import { BubbleText, FlipNumber } from '@/components/brand/Brand';
+import {
+  IconArrowRoute,
+  IconClock,
+  IconPin,
+  IconShield,
+  IconUTurn,
+  IconWalk,
+  IconWave,
+} from '@/components/brand/RoadIcons';
+import { tiltFor } from '@/design/brand';
+import { useBrandMotion } from '@/design/motion';
 import { cn } from '@/lib/cn';
-
-const SPRING = { type: 'spring' as const, bounce: 0, duration: 0.3 };
 
 export interface MyScheduleViewProps {
   selectedArtists: ArtistSet[];
@@ -29,6 +30,22 @@ export interface MyScheduleViewProps {
   onFillFreeWindow: (window: FreeWindow) => void;
 }
 
+function Connector({ tone }: { tone: 'pink' | 'green' | 'blue' }) {
+  const color = tone === 'pink' ? 'bg-pink' : tone === 'green' ? 'bg-arrow' : 'bg-ultramarine';
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className={cn('absolute top-7 -left-[30px] h-[3px] w-[26px]', color)}
+      />
+      <span
+        aria-hidden="true"
+        className={cn('absolute top-[22px] -left-[38px] h-4 w-4 rounded-full ring-[3px] ring-asphalt', color)}
+      />
+    </>
+  );
+}
+
 export function MyScheduleView({
   selectedArtists,
   groupSize,
@@ -37,6 +54,7 @@ export function MyScheduleView({
   onExploreMapNow,
   onFillFreeWindow,
 }: MyScheduleViewProps) {
+  const motionKit = useBrandMotion();
   const { entries, freeWindows, usableWindows, overlappingIds } =
     buildScheduleTimeline(selectedArtists, concertBufferMinutes);
 
@@ -48,250 +66,281 @@ export function MyScheduleView({
   return (
     <motion.div
       key="my-schedule"
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -12 }}
-      transition={SPRING}
-      className="pb-12"
+      initial={false}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.25 }}
+      className="pb-16"
     >
-      {/* Top Back Bar */}
-      <div className="sticky top-0 z-20 -mx-4 px-4 pt-3 pb-3 bg-[#090D17]/95 backdrop-blur-xl border-b border-white/10">
-        <div className="flex items-center justify-between gap-2">
+      {/* Headline */}
+      <section className="pt-2 pb-4">
+        <div className="flex items-center justify-between gap-3">
           <button
             type="button"
             id="back-to-lineup-btn"
             onClick={onBack}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.05] px-3 text-xs font-semibold text-white transition hover:bg-white/[0.1] active:scale-[0.97] cursor-pointer"
+            className="road-sign sign-asphalt inline-flex min-h-[44px] items-center gap-2 px-3.5 text-[13px] font-extrabold cursor-pointer active:scale-95"
           >
-            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={2.2} />
+            <IconUTurn size={18} />
             <span>Modifică artiștii</span>
           </button>
-
-          <span className="rounded-lg border border-white/10 bg-[#101522] px-2.5 py-1 font-mono text-[11px] font-medium text-night-secondary tabular-nums">
-            👥 {groupSize} pers. · -{concertBufferMinutes}m
+          <span className="font-mono text-[12px] font-semibold text-ink-2 tabular-nums">
+            {groupSize} pers. · -{concertBufferMinutes}m
           </span>
         </div>
-      </div>
 
-      {/* Summary Header */}
-      <section className="pt-5 pb-4">
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-[#111726] px-3 py-1 font-mono text-[11px] font-semibold tracking-wider text-blue-300 uppercase">
-          NIBIRU FESTIVAL • PROGRAMUL TĂU
-        </div>
-        <h1 className="mt-3 text-2xl font-bold tracking-[-0.03em] text-white leading-tight">
-          Concertele tale protejate și pauzele libere
-        </h1>
-        <p className="mt-1.5 text-sm text-night-secondary leading-relaxed">
-          Calculăm bugetul real al fiecărei ferestre cu{' '}
-          <strong className="text-white">{concertBufferMinutes} min</strong>{' '}
-          rezervă înainte de concert, pentru un grup de{' '}
-          <strong className="text-white">
+        <BubbleText as="h1" animate delay={0.1} stagger={0.03} className="mt-5 text-[44px] leading-[1]">
+          Drumul tău
+        </BubbleText>
+        <p className="mt-3 max-w-[36ch] text-[16px] leading-relaxed text-ink-2">
+          Concertele sunt protejate. Calculăm bugetul fiecărei pauze cu{' '}
+          <strong className="text-lane">{concertBufferMinutes} min</strong> rezervă, pentru{' '}
+          <strong className="text-lane">
             {groupSize === 1 ? '1 persoană' : `${groupSize} persoane`}
           </strong>
           .
         </p>
 
-        {/* Direct 3D Map Launch CTA */}
+        {/* Distance signs */}
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <div className="road-sign sign-paper px-4 py-3.5">
+            <p className="text-[12px] font-extrabold tracking-[0.08em] uppercase text-ink/70">
+              Must-see
+            </p>
+            <p className="mt-1 font-mono text-[22px] leading-none font-bold">
+              <FlipNumber value={selectedArtists.length} />
+              <span className="ml-1.5 font-sans text-[14px] font-bold">
+                {formatArtistCountRo(selectedArtists.length).replace(/^\d+\s*/, '')}
+              </span>
+            </p>
+          </div>
+          <div className="road-sign sign-green px-4 py-3.5">
+            <p className="text-[12px] font-extrabold tracking-[0.08em] uppercase text-ink/75">
+              Ferestre utile
+            </p>
+            <p className="mt-1 font-mono text-[22px] leading-none font-bold">
+              {usableWindows.length === 0 ? (
+                <span className="font-sans text-[16px]">0 pauze lungi</span>
+              ) : (
+                <>
+                  <FlipNumber value={usableWindows.length} />
+                  <span className="ml-1.5 text-[14px]">({totalUsableMinutes} min)</span>
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+
         <button
           type="button"
           id="explore-3d-map-now-btn"
           onClick={onExploreMapNow}
-          className="mt-4 inline-flex min-h-[46px] w-full items-center justify-between gap-2 rounded-2xl border border-cyan-400/35 bg-[#0E1E2B] px-4 text-xs font-semibold text-cyan-100 shadow-[0_10px_28px_-14px_rgba(34,211,238,0.5)] transition hover:border-cyan-300/60 hover:bg-[#122638] active:scale-[0.985] cursor-pointer"
+          className="road-sign sign-blue mt-3 inline-flex min-h-[52px] w-full items-center justify-between gap-2 px-4 text-[15px] font-extrabold transition-transform hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
         >
-          <span className="inline-flex items-center gap-2">
-            <Compass className="h-4 w-4 text-cyan-400 shrink-0" />
-            <span>Explorează Harta 3D acum</span>
+          <span className="inline-flex items-center gap-2.5">
+            <IconPin size={20} />
+            <span>Explorează harta 3D acum</span>
           </span>
-          <ArrowRight
-            className="h-4 w-4 text-cyan-300 shrink-0"
-            strokeWidth={2.2}
-          />
+          <ArrowRight className="h-5 w-5" strokeWidth={3} />
         </button>
 
-        {/* Compact Metrics Strip */}
-        <div className="mt-3 grid grid-cols-2 gap-2.5">
-          <div className="rounded-2xl border border-white/10 bg-[#101522] px-3.5 py-3">
-            <div className="flex items-center gap-1.5 text-xs text-night-secondary">
-              <Music2 className="h-3.5 w-3.5 text-night-cobalt" />
-              <span>Must-See</span>
-            </div>
-            <p className="mt-1 font-mono text-lg font-semibold text-white tabular-nums">
-              {formatArtistCountRo(selectedArtists.length)}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-3">
-            <div className="flex items-center gap-1.5 text-xs text-emerald-200/90">
-              <Clock className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Ferestre utile</span>
-            </div>
-            <p className="mt-1 font-mono text-lg font-semibold text-emerald-300 tabular-nums">
-              {usableWindows.length === 0
-                ? '0 pauze lungi'
-                : `${usableWindows.length} (${totalUsableMinutes} min)`}
-            </p>
-          </div>
-        </div>
-
         {overlappingIds.size > 0 ? (
-          <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-500/12 px-3.5 py-2.5 text-xs leading-relaxed text-amber-200">
-            ⚠️ Ai artiști care se suprapun ca orar. Îi păstrăm pe toți în
-            program, dar poți reveni oricând din „Modifică artiștii” dacă vrei
-            să alegi unul singur.
+          <div className="sticker mt-4 overflow-hidden bg-signal text-ink">
+            <span aria-hidden="true" className="caution-tape block h-2.5" />
+            <p className="px-4 py-3 text-[14px] leading-relaxed font-semibold">
+              Ai artiști care se suprapun ca orar. Îi păstrăm pe toți în program, dar
+              poți reveni oricând din „Modifică artiștii” ca să alegi unul singur.
+            </p>
           </div>
         ) : null}
       </section>
 
-      {/* Timeline & Windows */}
-      <section className="mt-2">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-night-secondary">
-            Cronologie &amp; Ferestre detectate
+      {/* Timeline road */}
+      <section className="mt-3" aria-labelledby="timeline-title">
+        <div className="mb-4 flex items-center justify-between">
+          <h2
+            id="timeline-title"
+            className="text-[13px] font-extrabold tracking-[0.1em] text-lane uppercase"
+          >
+            Cronologie &amp; pauze detectate
           </h2>
-          <span className="font-mono text-[11px] text-night-muted tabular-nums">
-            {freeWindows.length}{' '}
-            {freeWindows.length === 1 ? 'interval' : 'intervale'}
+          <span className="font-mono text-[12px] font-semibold text-ink-2 tabular-nums">
+            {freeWindows.length} {freeWindows.length === 1 ? 'interval' : 'intervale'}
           </span>
         </div>
 
-        <div className="relative space-y-3">
-          {entries.map((entry) => {
-            if (entry.kind === 'concert') {
-              const { set, hasConflict } = entry;
-              const stageStyle = STAGE_STYLES[set.stage];
+        <div className="relative">
+          <div
+            aria-hidden="true"
+            className="road-spine absolute top-0 bottom-0 left-[6px] w-7 rounded-[4px]"
+          />
+          <ol className="space-y-5 pl-[58px]">
+            {entries.map((entry, idx) => {
+              if (entry.kind === 'concert') {
+                const { set, hasConflict } = entry;
+                return (
+                  <motion.li
+                    key={`concert-${set.id}`}
+                    className="relative"
+                    {...motionKit.slapIn}
+                    transition={{ ...motionKit.slap, delay: motionKit.reduced ? 0 : 0.05 * idx }}
+                  >
+                    <Connector tone="pink" />
+                    <div
+                      data-testid={`timeline-concert-${set.id}`}
+                      className="sticker crackle overflow-hidden bg-pink px-4 py-3.5 text-ink"
+                      style={{ rotate: `${tiltFor(set.id, 1)}deg` }}
+                    >
+                      {hasConflict ? (
+                        <span aria-hidden="true" className="caution-tape absolute inset-x-0 top-0 h-2" />
+                      ) : null}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-[15px] font-bold tabular-nums">
+                              {set.startHHMM} – {set.endHHMM}
+                            </span>
+                            <StageChip stage={set.stage} />
+                            {set.isHeadliner ? (
+                              <span className="inline-flex items-center rounded-[6px] bg-ink px-1.5 py-[3px] text-[11px] leading-none font-extrabold tracking-[0.06em] text-paper uppercase">
+                                Headliner
+                              </span>
+                            ) : null}
+                          </div>
+                          <h3 className="mt-1.5 text-[18px] leading-tight font-extrabold">
+                            {set.artistName}
+                          </h3>
+                          <p className="text-[13px] font-medium text-ink/70">{set.genre}</p>
+                          {hasConflict ? (
+                            <p className="mt-2 inline-flex items-center rounded-[6px] bg-signal px-2 py-1 text-[12px] font-bold ring-[1.5px] ring-ink">
+                              Suprapunere de program
+                            </p>
+                          ) : null}
+                        </div>
+                        <span className="stamp shrink-0 rotate-[-7deg] text-[11px]">
+                          <IconShield size={13} />
+                          Protejat
+                        </span>
+                      </div>
+                    </div>
+                  </motion.li>
+                );
+              }
+
+              const { window: win } = entry;
+
+              if (win.isShortPromenadeGap) {
+                return (
+                  <motion.li
+                    key={`window-${win.id}`}
+                    className="relative"
+                    initial={motionKit.reduced ? { opacity: 0 } : { opacity: 0, rotate: -14 }}
+                    whileInView={motionKit.reduced ? { opacity: 1 } : { opacity: 1, rotate: 0 }}
+                    viewport={{ once: true, amount: 0.6 }}
+                    transition={motionKit.swing}
+                    style={{ transformOrigin: '24px 0px' }}
+                  >
+                    <Connector tone="blue" />
+                    <div
+                      data-testid={`promenade-gap-${win.id}`}
+                      className="road-sign sign-blue anim-wave-bob space-y-2 p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 text-[13px] font-extrabold tracking-[0.08em] uppercase">
+                          <IconWave size={18} />
+                          Plimbare pe faleză
+                        </span>
+                        <span className="font-mono text-[12px] font-semibold text-white/85 tabular-nums">
+                          {win.startHHMM} – {win.endHHMM} ({win.rawGapMinutes}m)
+                        </span>
+                      </div>
+                      <p className="text-[14px] leading-relaxed text-white">
+                        Timp scurt între concerte, nu merită să stați la coadă. Plimbați-vă
+                        pe faleză spre <strong>{win.toStage}</strong> ca să ajungeți cu{' '}
+                        <strong>{win.bufferMinutes} min</strong> înainte.
+                      </p>
+                      <p className="font-mono text-[12px] text-white/80 tabular-nums">
+                        Buget până la {win.targetArrivalHHMM}:{' '}
+                        {Math.max(0, win.usableBudgetMinutes)}m · Drum direct {win.fromStage} →{' '}
+                        {win.toStage}: {win.directStageWalkMinutes}m
+                      </p>
+                    </div>
+                  </motion.li>
+                );
+              }
 
               return (
-                <div
-                  key={`concert-${set.id}`}
-                  data-testid={`timeline-concert-${set.id}`}
-                  className="rounded-2xl border border-white/10 bg-[#101522] px-4 py-3.5"
+                <motion.li
+                  key={`window-${win.id}`}
+                  className="relative pt-3"
+                  initial={motionKit.reduced ? { opacity: 0 } : { opacity: 0, rotate: -16 }}
+                  whileInView={motionKit.reduced ? { opacity: 1 } : { opacity: 1, rotate: 0 }}
+                  viewport={{ once: true, amount: 0.5 }}
+                  transition={motionKit.swing}
+                  style={{ transformOrigin: '50% 0px' }}
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-xs font-semibold text-white tabular-nums">
-                          {set.startHHMM} – {set.endHHMM}
-                        </span>
-                        <span
-                          className={cn(
-                            'inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium',
-                            stageStyle.badge,
-                          )}
-                        >
-                          {set.stage}
-                        </span>
-                        {set.isHeadliner ? (
-                          <span className="inline-flex items-center rounded-md border border-white/20 bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-white uppercase">
-                            HEADLINER
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <h3 className="mt-1.5 text-[15px] font-semibold tracking-[-0.015em] text-white">
-                        {set.artistName}
-                      </h3>
-                      <p className="text-xs text-night-secondary">{set.genre}</p>
-
-                      {hasConflict ? (
-                        <div className="mt-2 inline-flex items-center rounded-lg border border-amber-400/35 bg-amber-500/14 px-2 py-1 text-[11px] font-medium text-amber-200">
-                          ⚠️ Suprapunere de program
-                        </div>
-                      ) : null}
+                  {/* sign posts */}
+                  <span aria-hidden="true" className="absolute top-0 left-[22%] h-4 w-[5px] rounded-sm bg-ink-2" />
+                  <span aria-hidden="true" className="absolute top-0 right-[22%] h-4 w-[5px] rounded-sm bg-ink-2" />
+                  <Connector tone="green" />
+                  <div
+                    data-testid={`free-window-${win.id}`}
+                    className="road-sign sign-green p-4"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[12px] font-extrabold tracking-[0.08em] uppercase">
+                      <span className="inline-flex items-center gap-1.5">
+                        <IconArrowRoute size={16} />
+                        Pauză liberă
+                      </span>
+                      <span className="font-mono tabular-nums">Țintă {win.targetArrivalHHMM}</span>
                     </div>
 
-                    <span className="shrink-0 rounded-lg border border-night-cobalt/35 bg-night-cobalt/14 px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-wide text-blue-300">
-                      Protejat
-                    </span>
+                    <div className="mt-2 flex items-end justify-between gap-3">
+                      <div>
+                        <p className="font-mono text-[44px] leading-none font-bold tracking-tight">
+                          <FlipNumber value={Math.max(0, win.usableBudgetMinutes)} />
+                          <span className="ml-1 font-sans text-[18px] font-extrabold">min</span>
+                        </p>
+                        <p className="mt-1 font-mono text-[13px] font-semibold tabular-nums">
+                          {win.startHHMM} – {win.targetArrivalHHMM} · {win.fromStage} → {win.toStage}
+                        </p>
+                      </div>
+                      <span className="inline-flex items-center gap-1 font-mono text-[12px] font-semibold text-ink/75 tabular-nums">
+                        <IconWalk size={15} />
+                        {win.directStageWalkMinutes}m
+                      </span>
+                    </div>
+
+                    <p className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink/80">
+                      <IconClock size={14} />
+                      Pauză {win.rawGapMinutes} min − {win.bufferMinutes} min buffer înainte de{' '}
+                      {win.toArtist}
+                    </p>
+
+                    <button
+                      type="button"
+                      id={`fill-gap-btn-${win.id}`}
+                      onClick={() => onFillFreeWindow(win)}
+                      className="mt-3.5 inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink px-4 text-[15px] font-extrabold text-arrow transition-transform hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
+                    >
+                      <span>Umple pauza fără să ratezi concertul</span>
+                      <ArrowRight className="h-5 w-5 shrink-0" strokeWidth={3} />
+                    </button>
                   </div>
-                </div>
+                </motion.li>
               );
-            }
-
-            const { window: win } = entry;
-
-            // Short gap -> Warm "Plimbare pe faleză" recommendation
-            if (win.isShortPromenadeGap) {
-              return (
-                <div
-                  key={`window-${win.id}`}
-                  data-testid={`promenade-gap-${win.id}`}
-                  className="rounded-2xl border border-cyan-400/30 bg-[#0B1922] p-4 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
-                      <Waves className="h-3.5 w-3.5 text-cyan-400" />
-                      <span>Plimbare pe faleză</span>
-                    </span>
-                    <span className="font-mono text-[11px] text-cyan-200/80 tabular-nums">
-                      {win.startHHMM} – {win.endHHMM} ({win.rawGapMinutes}m)
-                    </span>
-                  </div>
-
-                  <p className="text-xs leading-relaxed text-cyan-50">
-                    🌊 Timp scurt între concerte — nu merită să stați la coadă.
-                    Vă puteți plimba liniștiți pe faleză spre{' '}
-                    <strong>{win.toStage}</strong> ca să ajungeți cu{' '}
-                    <strong>{win.bufferMinutes} min</strong> înainte!
-                  </p>
-
-                  <p className="font-mono text-[10px] text-cyan-200/70 tabular-nums">
-                    Buget până la {win.targetArrivalHHMM}:{' '}
-                    {Math.max(0, win.usableBudgetMinutes)}m • Drum direct{' '}
-                    {win.fromStage} → {win.toStage}: {win.directStageWalkMinutes}
-                    m
-                  </p>
-                </div>
-              );
-            }
-
-            return (
-              <div
-                key={`window-${win.id}`}
-                data-testid={`free-window-${win.id}`}
-                className="relative rounded-2xl border border-emerald-400/35 bg-[#0E1E22] p-4 shadow-[0_8px_28px_-12px_rgba(16,185,129,0.35)]"
-              >
-                <div className="flex items-center justify-between gap-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Fereastră liberă detectată</span>
-                  </span>
-                  <span className="text-emerald-200/80 tabular-nums">
-                    Țintă {win.targetArrivalHHMM}
-                  </span>
-                </div>
-
-                <p className="mt-1.5 font-mono text-sm font-semibold text-white leading-snug tabular-nums">
-                  {formatFreeWindowHeader(win)}
-                </p>
-
-                <p className="mt-1 text-xs text-emerald-100/75">
-                  Pauză {win.rawGapMinutes} min − {win.bufferMinutes} min buffer
-                  înainte de {win.toArtist} ({win.endHHMM})
-                </p>
-
-                <button
-                  type="button"
-                  id={`fill-gap-btn-${win.id}`}
-                  onClick={() => onFillFreeWindow(win)}
-                  className="mt-3.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-night-cobalt px-4 text-xs font-semibold text-white transition hover:bg-blue-500 active:scale-[0.98] cursor-pointer"
-                >
-                  <span>Umple pauza fără să ratezi concertul</span>
-                  <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={2.2} />
-                </button>
-              </div>
-            );
-          })}
+            })}
+          </ol>
         </div>
 
         {selectedArtists.length < 2 ? (
-          <div className="mt-4 rounded-2xl border border-white/10 bg-[#101522] p-4 text-center space-y-2">
-            <p className="text-sm font-semibold text-white">
-              Alege cel puțin 2 concerte pentru a detecta pauzele dintre ele
+          <div className="sticker mt-6 bg-paper p-5 text-center text-ink">
+            <p className="text-[16px] font-extrabold">
+              Alege cel puțin 2 concerte ca să găsim pauzele dintre ele
             </p>
-            <p className="text-xs text-night-secondary leading-relaxed">
-              Mai adaugă un artist din lineup (de exemplu NOVA K &amp; BASSLINE
-              și TRAVIS WAVE) ca SetRoute să calculeze bugetul liber și drumul
-              până la scenă.
+            <p className="mt-1.5 text-[14px] leading-relaxed text-ink/70">
+              Mai adaugă un artist din lineup (de exemplu NOVA K &amp; BASSLINE și TRAVIS
+              WAVE) ca SetRoute să calculeze bugetul liber și drumul până la scenă.
             </p>
           </div>
         ) : null}

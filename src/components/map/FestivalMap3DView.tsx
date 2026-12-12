@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Minus, Plus, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import {
+  Compass,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Plus,
+  RotateCcw,
+} from 'lucide-react';
 import {
   ALL_STAGE_ANCHORS,
-  CATEGORY_META,
-  ENTRY_QR_ANCHOR,
   STAGE_ANCHORS,
   type LiveVenue,
   type MapAnchorPoint,
@@ -15,161 +22,68 @@ import type {
   RankedVenueOption,
 } from '@/utils/routeCalculator';
 import { cn } from '@/lib/cn';
+import { CATEGORY_BRAND, STAGE_BRAND } from '@/design/brand';
+import { IconPin, IconStage, IconWalk, LiveBeacon } from '@/components/brand/RoadIcons';
+import { buildElevatedRouteCurve, coordsToWorld } from './mapCoords';
+import { createRouteFlowTexture } from './mapTextures';
+import {
+  buildFestivalEnvironment,
+  type EnvironmentHandles,
+} from './buildFestivalEnvironment';
+import {
+  buildFestivalModels,
+  type FestivalModelsResult,
+} from './buildVenueModels';
 
-const GROUND_W = 400;
-const GROUND_H = 340;
-const DEFAULT_CAMERA = { pitch: 54, bearing: -18, zoom: 0.74 };
+const MIN_CAMERA_DISTANCE = 12;
+const MAX_CAMERA_DISTANCE = 260;
+const DEFAULT_TARGET = new THREE.Vector3(0, 0, -4);
 
-function toPx(coords: MapCoordinate): { left: number; top: number } {
-  return {
-    left: (coords.x / 100) * GROUND_W,
-    top: (coords.y / 100) * GROUND_H,
-  };
-}
-
-function buildWalkCurvePath(from: MapCoordinate, to: MapCoordinate): string {
-  const midX = (from.x + to.x) / 2;
-  const midY = (from.y + to.y) / 2;
-  const cx = midX + (50 - midX) * 0.2;
-  const cy = midY + (58 - midY) * 0.2;
-  return `M ${from.x} ${from.y} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${to.x} ${to.y}`;
-}
-
-interface PrismFacesProps {
-  w: number;
-  d: number;
-  h: number;
-  topColor: string;
-  frontColor: string;
-  sideColor: string;
-  glowColor?: string;
-  highlighted?: boolean;
-  dimmed?: boolean;
-}
-
-function ExtrudedPrism({
-  w,
-  d,
-  h,
-  topColor,
-  frontColor,
-  sideColor,
-  glowColor,
-  highlighted = false,
-  dimmed = false,
-}: PrismFacesProps) {
-  const effectiveH = highlighted ? h + 8 : h;
-  const borderColor = highlighted
-    ? 'rgba(255,255,255,0.68)'
-    : 'rgba(255,255,255,0.16)';
-
-  return (
-    <div
-      style={{
-        transformStyle: 'preserve-3d',
-        pointerEvents: 'none',
-        opacity: dimmed ? 0.22 : 1,
-        transition: 'opacity 220ms ease',
-      }}
-    >
-      {/* Ground Shadow */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          width: w + 10,
-          height: d + 10,
-          left: -(w + 10) / 2,
-          top: -(d + 10) / 2,
-          borderRadius: 6,
-          background:
-            highlighted && glowColor
-              ? `radial-gradient(circle, ${glowColor}66 0%, rgba(0,0,0,0.55) 70%)`
-              : 'rgba(0, 0, 0, 0.52)',
-          filter: highlighted ? 'blur(5px)' : 'blur(3px)',
-          transform: 'translateZ(0.5px)',
-        }}
-      />
-
-      {/* South Wall */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          width: w,
-          height: effectiveH,
-          backgroundColor: frontColor,
-          border: `1px solid ${borderColor}`,
-          transformOrigin: '0 0',
-          transform: `translate3d(${-w / 2}px, ${d / 2}px, ${effectiveH}px) rotateX(-90deg)`,
-          transition: 'height 220ms ease, transform 220ms ease',
-        }}
-      />
-
-      {/* North Wall */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          width: w,
-          height: effectiveH,
-          backgroundColor: sideColor,
-          border: `1px solid ${borderColor}`,
-          transformOrigin: '0 0',
-          transform: `translate3d(${-w / 2}px, ${-d / 2}px, ${effectiveH}px) rotateX(-90deg)`,
-          transition: 'height 220ms ease, transform 220ms ease',
-        }}
-      />
-
-      {/* East Wall */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          width: d,
-          height: effectiveH,
-          backgroundColor: sideColor,
-          border: `1px solid ${borderColor}`,
-          transformOrigin: '0 0',
-          transform: `translate3d(${w / 2}px, ${-d / 2}px, ${effectiveH}px) rotateZ(90deg) rotateX(-90deg)`,
-          transition: 'height 220ms ease, transform 220ms ease',
-        }}
-      />
-
-      {/* West Wall */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          width: d,
-          height: effectiveH,
-          backgroundColor: frontColor,
-          border: `1px solid ${borderColor}`,
-          transformOrigin: '0 0',
-          transform: `translate3d(${-w / 2}px, ${-d / 2}px, ${effectiveH}px) rotateZ(90deg) rotateX(-90deg)`,
-          transition: 'height 220ms ease, transform 220ms ease',
-        }}
-      />
-
-      {/* Roof */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          width: w,
-          height: d,
-          backgroundColor: topColor,
-          border: `1px solid ${borderColor}`,
-          boxShadow:
-            highlighted && glowColor
-              ? `0 0 20px ${glowColor}99, inset 0 1px 0 rgba(255,255,255,0.4)`
-              : 'inset 0 1px 0 rgba(255,255,255,0.22)',
-          transform: `translate3d(${-w / 2}px, ${-d / 2}px, ${effectiveH}px)`,
-          transition: 'transform 220ms ease, box-shadow 220ms ease',
-        }}
-      />
-    </div>
+/**
+ * Computes an ideal framing camera position based on canvas aspect ratio so all
+ * 3 stages, the Entrance QR arch, and the full coastline fit cleanly inside
+ * safe margins clear of HUD controls.
+ */
+function getDefaultCameraPosition(aspect: number): THREE.Vector3 {
+  const safeAspect = Math.max(0.68, Math.min(2.1, aspect));
+  const baseDist =
+    safeAspect < 1.25
+      ? Math.min(182, Math.max(134, 150 / safeAspect))
+      : 118;
+  const pitch = THREE.MathUtils.degToRad(50);
+  const yaw = THREE.MathUtils.degToRad(-12);
+  const horiz = baseDist * Math.cos(pitch);
+  return new THREE.Vector3(
+    DEFAULT_TARGET.x + Math.sin(yaw) * horiz,
+    baseDist * Math.sin(pitch),
+    DEFAULT_TARGET.z + Math.cos(yaw) * horiz,
   );
+}
+
+function disposeObject3D(root: THREE.Object3D): void {
+  const textures = new Set<THREE.Texture>();
+  const materials = new Set<THREE.Material>();
+  const geometries = new Set<THREE.BufferGeometry>();
+
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Line) {
+      if (obj.geometry) geometries.add(obj.geometry);
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        materials.add(m);
+        for (const val of Object.values(m)) {
+          if (val instanceof THREE.Texture) {
+            textures.add(val);
+          }
+        }
+      }
+    }
+  });
+
+  geometries.forEach((g) => g.dispose());
+  materials.forEach((m) => m.dispose());
+  textures.forEach((t) => t.dispose());
 }
 
 export interface FestivalMap3DViewProps {
@@ -184,6 +98,26 @@ export interface FestivalMap3DViewProps {
   onSelectVenue: (venueId: string) => void;
 }
 
+interface SceneController {
+  camera: THREE.PerspectiveCamera;
+  controls: OrbitControls;
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  env: EnvironmentHandles;
+  models: FestivalModelsResult;
+  routeGroup: THREE.Group;
+  routeTextures: THREE.CanvasTexture[];
+  routeDraws: Array<{ geo: THREE.TubeGeometry; perSeg: number; segs: number; start: number }>;
+  intro: { from: THREE.Vector3; to: THREE.Vector3; t0: number } | null;
+  startMarkerGroup: THREE.Group;
+  startRadarA: THREE.Mesh;
+  startRadarB: THREE.Mesh;
+  desiredDistance: number | null;
+  desiredCameraPos: THREE.Vector3 | null;
+  desiredTarget: THREE.Vector3 | null;
+  requestRender: () => void;
+}
+
 export function FestivalMap3DView({
   allVenues,
   candidateOptions,
@@ -195,36 +129,27 @@ export function FestivalMap3DView({
   windowContext,
   onSelectVenue,
 }: FestivalMap3DViewProps) {
-  const [camera, setCamera] = useState(DEFAULT_CAMERA);
   const [autoOrbit, setAutoOrbit] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [webglFailed, setWebglFailed] = useState(false);
+  const [hoveredVenueId, setHoveredVenueId] = useState<string | null>(null);
+  const [zoomPercent, setZoomPercent] = useState(100);
 
-  const dragRef = useRef<{
-    active: boolean;
-    pointerId: number;
-    startX: number;
-    startY: number;
-    startBearing: number;
-    startPitch: number;
-  } | null>(null);
+  const stageWrapRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const controllerRef = useRef<SceneController | null>(null);
+  const autoOrbitRef = useRef(autoOrbit);
+  const onSelectVenueRef = useRef(onSelectVenue);
+  const venuesByIdRef = useRef<Map<string, LiveVenue>>(new Map());
+  const chainedIdSetRef = useRef<Set<string>>(new Set());
 
-  useEffect(() => {
-    if (!autoOrbit) return;
-    let rafId = 0;
-    let lastTs = performance.now();
+  // Direct DOM refs for 60fps 3D-to-2D projected badges (zero React re-renders per frame)
+  const venuePinRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const stagePinRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const entryPinRef = useRef<HTMLDivElement | null>(null);
 
-    const tick = (now: number) => {
-      const dt = Math.min(48, now - lastTs);
-      lastTs = now;
-      setCamera((prev) => ({
-        ...prev,
-        bearing: prev.bearing + dt * 0.018,
-      }));
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [autoOrbit]);
+  autoOrbitRef.current = autoOrbit;
+  onSelectVenueRef.current = onSelectVenue;
 
   const rankedById = useMemo(() => {
     const map = new Map<string, RankedVenueOption>();
@@ -240,6 +165,16 @@ export function FestivalMap3DView({
     return map;
   }, [chainedStops]);
 
+  useEffect(() => {
+    const map = new Map<string, LiveVenue>();
+    for (const v of allVenues) map.set(v.id, v);
+    venuesByIdRef.current = map;
+  }, [allVenues]);
+
+  useEffect(() => {
+    chainedIdSetRef.current = new Set(chainedStops.map((s) => s.id));
+  }, [chainedStops]);
+
   const previewOption = previewVenueId
     ? rankedById.get(previewVenueId) ?? null
     : null;
@@ -252,419 +187,796 @@ export function FestivalMap3DView({
     ? STAGE_ANCHORS[windowContext.toStage]
     : null;
 
-  // Build multi-segment confirmed/chained route: Start -> Stop 1 -> Stop 2 -> ...
-  const chainedSegments = useMemo(() => {
-    const segs: string[] = [];
-    let prev = startPoint.coords;
-    for (const stop of chainedStops) {
-      segs.push(buildWalkCurvePath(prev, stop.coords));
-      prev = stop.coords;
-    }
-    return segs;
-  }, [startPoint.coords, chainedStops]);
-
-  const lastChainedCoords =
-    chainedStops.length > 0
-      ? chainedStops[chainedStops.length - 1].coords
-      : startPoint.coords;
-
-  // Preview segment from current origin (last stop or start) -> previewed candidate
-  const previewSegment = previewVenue
-    ? buildWalkCurvePath(lastChainedCoords, previewVenue.coords)
-    : null;
-
-  // Onward segment to Next Concert Stage (from preview venue if selected, else from last chained stop)
-  const finalRouteEndpoint = previewVenue
-    ? previewVenue.coords
-    : chainedStops.length > 0
-      ? chainedStops[chainedStops.length - 1].coords
-      : null;
-
-  const onwardSegment =
-    finalRouteEndpoint && nextStageAnchor
-      ? buildWalkCurvePath(finalRouteEndpoint, nextStageAnchor.coords)
-      : null;
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button')) return;
-    setAutoOrbit(false);
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = {
-      active: true,
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      startBearing: camera.bearing,
-      startPitch: camera.pitch,
-    };
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || !drag.active || drag.pointerId !== e.pointerId) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    setCamera((prev) => ({
-      ...prev,
-      bearing: drag.startBearing + dx * 0.35,
-      pitch: Math.max(32, Math.min(68, drag.startPitch - dy * 0.25)),
-    }));
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (drag && drag.pointerId === e.pointerId) {
-      dragRef.current = null;
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignore
-      }
-    }
-  };
-
-  const resetCamera = () => {
-    setAutoOrbit(false);
-    setCamera(DEFAULT_CAMERA);
-  };
-
-  const adjustZoom = (delta: number) => {
-    setCamera((prev) => ({
-      ...prev,
-      zoom: Math.max(0.64, Math.min(1.22, Number((prev.zoom + delta).toFixed(2)))),
-    }));
-  };
-
-  const billboardInverse = `rotateZ(${-camera.bearing}deg) rotateX(${-camera.pitch}deg)`;
-  const startPos = toPx(startPoint.coords);
-  const entryPos = toPx(ENTRY_QR_ANCHOR.coords);
   const liveCount = allVenues.filter((v) => v.isLive).length;
+
+  // Close expanded fullscreen map cleanly with Escape key & gently refit framing
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const ctrl = controllerRef.current;
+      if (!ctrl) return;
+      const aspect = ctrl.camera.aspect || 1;
+      ctrl.desiredDistance = null;
+      ctrl.desiredCameraPos = getDefaultCameraPosition(aspect);
+      ctrl.desiredTarget = DEFAULT_TARGET.clone();
+      ctrl.requestRender();
+    }, 60);
+    if (!isExpanded) return () => window.clearTimeout(timer);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isExpanded]);
+
+  // Initialize Three.js WebGL scene once on mount
+  useEffect(() => {
+    const container = stageWrapRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      setWebglFailed(true);
+      return;
+    }
+
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.18;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+
+    const rect = container.getBoundingClientRect();
+    const initW = Math.max(1, rect.width);
+    const initH = Math.max(1, rect.height);
+    const aspect = initW / initH;
+
+    const camera = new THREE.PerspectiveCamera(42, aspect, 1, 520);
+    const defaultPos = getDefaultCameraPosition(aspect);
+    camera.position.copy(defaultPos);
+    renderer.setSize(initW, initH, false);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.target.copy(DEFAULT_TARGET);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.085;
+    controls.enableZoom = true;
+    controls.zoomSpeed = 1.15;
+    controls.enablePan = true;
+    controls.screenSpacePanning = false;
+    controls.panSpeed = 0.85;
+    controls.rotateSpeed = 0.72;
+    controls.minDistance = MIN_CAMERA_DISTANCE;
+    controls.maxDistance = MAX_CAMERA_DISTANCE;
+    controls.minPolarAngle = 0.1; // Allows top-down bird's-eye overview
+    controls.maxPolarAngle = Math.PI / 2.22; // Dramatic low-angle architectural horizon without dipping underground
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
+    controls.update();
+
+    // Build coastal terrain, roads, trees, streetlamps & bespoke 3D models
+    const env = buildFestivalEnvironment(scene, allVenues);
+    const models = buildFestivalModels(scene, allVenues);
+
+    // Route container group
+    const routeGroup = new THREE.Group();
+    routeGroup.name = 'active-routes';
+    scene.add(routeGroup);
+
+    // 3D Pulsing Start Pin Beacon
+    const startMarkerGroup = new THREE.Group();
+    startMarkerGroup.position.copy(coordsToWorld(startPoint.coords, 0));
+
+    const pinDot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.68, 14, 14),
+      new THREE.MeshBasicMaterial({ color: '#FF3E8E' }),
+    );
+    pinDot.position.y = 1.35;
+    startMarkerGroup.add(pinDot);
+
+    const pinStem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.02, 1.35, 8),
+      new THREE.MeshBasicMaterial({ color: '#FFD1E3' }),
+    );
+    pinStem.position.y = 0.68;
+    startMarkerGroup.add(pinStem);
+
+    const makeRadarRing = () => {
+      const m = new THREE.Mesh(
+        new THREE.RingGeometry(1.15, 1.48, 32),
+        new THREE.MeshBasicMaterial({
+          color: '#FF3E8E',
+          transparent: true,
+          opacity: 0.8,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      m.rotation.x = -Math.PI / 2;
+      m.position.y = 0.25;
+      return m;
+    };
+    const startRadarA = makeRadarRing();
+    const startRadarB = makeRadarRing();
+    startMarkerGroup.add(startRadarA, startRadarB);
+    scene.add(startMarkerGroup);
+
+    const reducedMotionQuery = window.matchMedia(
+      '(prefers-reduced-motion: reduce)',
+    );
+    let reducedMotion = reducedMotionQuery.matches;
+    const onMotionPrefChange = (e: MediaQueryListEvent) => {
+      reducedMotion = e.matches;
+    };
+    reducedMotionQuery.addEventListener('change', onMotionPrefChange);
+
+    let needsRender = true;
+    const requestRender = () => {
+      needsRender = true;
+    };
+
+    const ctrl: SceneController = {
+      camera,
+      controls,
+      renderer,
+      scene,
+      env,
+      models,
+      routeGroup,
+      routeTextures: [],
+      routeDraws: [],
+      intro: null,
+      startMarkerGroup,
+      startRadarA,
+      startRadarB,
+      desiredDistance: null,
+      desiredCameraPos: null,
+      desiredTarget: null,
+      requestRender,
+    };
+    controllerRef.current = ctrl;
+
+    // Intro fly-over: start high & rotated, swoop down to the default framing
+    if (!reducedMotion) {
+      const to = defaultPos.clone();
+      const from = to.clone().sub(DEFAULT_TARGET).multiplyScalar(1.85);
+      from.applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.95);
+      from.y += 60;
+      from.add(DEFAULT_TARGET);
+      camera.position.copy(from);
+      ctrl.intro = { from, to, t0: performance.now() + 120 };
+    }
+
+    // Pause rendering while the map is scrolled off-screen
+    let onScreen = true;
+    const visibilityObserver = new IntersectionObserver(
+      (entries) => {
+        onScreen = entries[0]?.isIntersecting ?? true;
+        if (onScreen) needsRender = true;
+      },
+      { threshold: 0.01 },
+    );
+    visibilityObserver.observe(container);
+
+    // Cancel auto-orbit and programmatic zoom when the user grabs the canvas
+    const onControlsStart = () => {
+      if (autoOrbitRef.current) {
+        setAutoOrbit(false);
+      }
+      if (ctrl.intro) {
+        ctrl.intro = null;
+      }
+      ctrl.desiredDistance = null;
+      ctrl.desiredCameraPos = null;
+      ctrl.desiredTarget = null;
+    };
+    const onControlsChange = () => {
+      needsRender = true;
+    };
+    controls.addEventListener('start', onControlsStart);
+    controls.addEventListener('change', onControlsChange);
+
+    // Direct 3D Building Click/Hover via Raycasting
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+    let lastHoverId: string | null = null;
+
+    const pickVenueAt = (clientX: number, clientY: number): string | null => {
+      const bounds = canvas.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) return null;
+      pointerNdc.x = ((clientX - bounds.left) / bounds.width) * 2 - 1;
+      pointerNdc.y = -((clientY - bounds.top) / bounds.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(models.root.children, true);
+      for (const hit of hits) {
+        const vid = hit.object.userData?.venueId as string | undefined;
+        if (vid) return vid;
+      }
+      return null;
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+      if (dist > 7) return; // Dragged to orbit/pan, not a tap
+      const vid = pickVenueAt(e.clientX, e.clientY);
+      if (!vid) return;
+      const v = venuesByIdRef.current.get(vid);
+      if (v && (v.isLive || chainedIdSetRef.current.has(vid))) {
+        onSelectVenueRef.current(vid);
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      if (e.buttons !== 0) return;
+      const vid = pickVenueAt(e.clientX, e.clientY);
+      if (vid !== lastHoverId) {
+        lastHoverId = vid;
+        setHoveredVenueId(vid);
+        const v = vid ? venuesByIdRef.current.get(vid) : undefined;
+        canvas.style.cursor =
+          v && (v.isLive || chainedIdSetRef.current.has(v.id))
+            ? 'pointer'
+            : 'grab';
+      }
+    };
+
+    const onPointerLeave = () => {
+      if (lastHoverId !== null) {
+        lastHoverId = null;
+        setHoveredVenueId(null);
+      }
+    };
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerleave', onPointerLeave);
+
+    // Responsive ResizeObserver handles container sizing & fullscreen expand seamlessly
+    let canvasW = initW;
+    let canvasH = initH;
+    const resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const w = Math.max(1, Math.round(entry.contentRect.width));
+      const h = Math.max(1, Math.round(entry.contentRect.height));
+      if (w === canvasW && h === canvasH) return;
+      canvasW = w;
+      canvasH = h;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+      needsRender = true;
+    });
+    resizeObserver.observe(container);
+
+    // Reusable vector for 60fps 3D -> 2D pin projection with zoom-aware badge scaling
+    const projVec = new THREE.Vector3();
+    const projectEl = (
+      el: HTMLElement | null | undefined,
+      worldPos: THREE.Vector3,
+      badgeScale: number,
+    ) => {
+      if (!el) return;
+      projVec.copy(worldPos).project(camera);
+      const visible =
+        projVec.z >= -1 &&
+        projVec.z <= 1 &&
+        projVec.x >= -1.08 &&
+        projVec.x <= 1.08 &&
+        projVec.y >= -1.08 &&
+        projVec.y <= 1.08;
+
+      if (!visible) {
+        el.style.opacity = '0';
+        el.style.pointerEvents = 'none';
+        return;
+      }
+
+      const sx = (projVec.x * 0.5 + 0.5) * canvasW;
+      const sy = (-projVec.y * 0.5 + 0.5) * canvasH;
+      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%) scale(${badgeScale.toFixed(3)})`;
+      el.style.opacity = '';
+      el.style.pointerEvents = '';
+    };
+
+    // Main Render Loop
+    let rafId = 0;
+    const startTs = performance.now();
+    let prevTs = startTs;
+    let lastReportedZoom = 100;
+
+    const animate = (now: number) => {
+      rafId = window.requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - prevTs) / 1000);
+      prevTs = now;
+      const elapsedSec = (now - startTs) / 1000;
+
+      if (!onScreen) return;
+
+      // Intro fly-over (eased swoop + quarter orbit)
+      if (ctrl.intro) {
+        const raw = THREE.MathUtils.clamp((now - ctrl.intro.t0) / 1700, 0, 1);
+        const e = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+        const pos = ctrl.intro.from.clone().lerp(ctrl.intro.to, e);
+        const offset = pos.sub(DEFAULT_TARGET);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), (1 - e) * -0.35);
+        camera.position.copy(DEFAULT_TARGET).add(offset);
+        if (raw >= 1) {
+          camera.position.copy(ctrl.intro.to);
+          ctrl.intro = null;
+        }
+        needsRender = true;
+      }
+
+      // Route draw-on: grow each tube along its length
+      if (ctrl.routeDraws.length > 0) {
+        let pending = false;
+        for (const d of ctrl.routeDraws) {
+          const p = THREE.MathUtils.clamp((now - d.start) / 750, 0, 1);
+          const eased = 1 - Math.pow(1 - p, 3);
+          d.geo.setDrawRange(0, Math.max(d.perSeg, Math.floor(d.segs * eased) * d.perSeg));
+          if (p < 1) pending = true;
+        }
+        if (!pending) ctrl.routeDraws = [];
+        needsRender = true;
+      }
+
+      // Programmatic smooth Reset camera interpolation
+      if (ctrl.desiredCameraPos && ctrl.desiredTarget) {
+        const lerpAlpha = Math.min(1, dt * 8);
+        camera.position.lerp(ctrl.desiredCameraPos, lerpAlpha);
+        controls.target.lerp(ctrl.desiredTarget, lerpAlpha);
+        if (
+          camera.position.distanceTo(ctrl.desiredCameraPos) < 0.25 &&
+          controls.target.distanceTo(ctrl.desiredTarget) < 0.15
+        ) {
+          camera.position.copy(ctrl.desiredCameraPos);
+          controls.target.copy(ctrl.desiredTarget);
+          ctrl.desiredCameraPos = null;
+          ctrl.desiredTarget = null;
+        }
+        needsRender = true;
+      }
+
+      // Programmatic smooth +/- Zoom interpolation
+      if (ctrl.desiredDistance !== null) {
+        const offset = camera.position.clone().sub(controls.target);
+        const currDist = offset.length();
+        const nextDist = THREE.MathUtils.lerp(
+          currDist,
+          ctrl.desiredDistance,
+          Math.min(1, dt * 10),
+        );
+        offset.setLength(nextDist);
+        camera.position.copy(controls.target).add(offset);
+        if (Math.abs(nextDist - ctrl.desiredDistance) < 0.25) {
+          ctrl.desiredDistance = null;
+        }
+        needsRender = true;
+      }
+
+      // Auto-orbit rotation when 3D Orbit toggle is active
+      if (autoOrbitRef.current && !reducedMotion) {
+        const offset = camera.position.clone().sub(controls.target);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.26);
+        camera.position.copy(controls.target).add(offset);
+        needsRender = true;
+      }
+
+      controls.update();
+
+      // Clamp pan target gently to the NIBIRU coastal grounds so user never gets lost
+      controls.target.x = THREE.MathUtils.clamp(controls.target.x, -46, 46);
+      controls.target.z = THREE.MathUtils.clamp(controls.target.z, -44, 46);
+      controls.target.y = 0;
+
+      // Update animated environment, Ferris Wheel, stage spotlights & route textures
+      if (!reducedMotion) {
+        env.update(elapsedSec, false);
+        models.update(elapsedSec, false);
+
+        for (const rt of ctrl.routeTextures) {
+          rt.offset.x = -(elapsedSec * 1.35) % 1;
+        }
+
+        // Expanding dual radar rings at start pin
+        const pulseA = (elapsedSec * 0.55) % 1;
+        const pulseB = (elapsedSec * 0.55 + 0.5) % 1;
+        startRadarA.scale.setScalar(0.65 + pulseA * 2.1);
+        (startRadarA.material as THREE.MeshBasicMaterial).opacity =
+          (1 - pulseA) * 0.78;
+        startRadarB.scale.setScalar(0.65 + pulseB * 2.1);
+        (startRadarB.material as THREE.MeshBasicMaterial).opacity =
+          (1 - pulseB) * 0.78;
+        pinDot.position.y = 1.35 + Math.sin(elapsedSec * 3.2) * 0.16;
+
+        needsRender = true;
+      }
+
+      if (needsRender) {
+        renderer.render(scene, camera);
+        needsRender = false;
+
+        // Sync zoom indicator badge relative to default reference distance (130)
+        const dist = camera.position.distanceTo(controls.target);
+        const pct = Math.round((130 / Math.max(MIN_CAMERA_DISTANCE, dist)) * 100);
+        if (Math.abs(pct - lastReportedZoom) >= 3) {
+          lastReportedZoom = pct;
+          setZoomPercent(pct);
+        }
+
+        // Gently scale badges down when zoomed far out so labels stay uncluttered
+        const badgeScale = THREE.MathUtils.clamp(
+          dist > 145 ? 145 / dist : 1,
+          0.66,
+          1,
+        );
+
+        // Project 3D anchor points to crisp HTML overlays
+        projectEl(entryPinRef.current, models.entryAnchor, badgeScale);
+        models.stageHandles.forEach((sh, id) => {
+          projectEl(stagePinRefs.current.get(id), sh.labelAnchor, badgeScale);
+        });
+        models.venueHandles.forEach((vh, id) => {
+          projectEl(venuePinRefs.current.get(id), vh.labelAnchor, badgeScale);
+        });
+      }
+    };
+
+    rafId = window.requestAnimationFrame(animate);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      visibilityObserver.disconnect();
+      reducedMotionQuery.removeEventListener('change', onMotionPrefChange);
+      controls.removeEventListener('start', onControlsStart);
+      controls.removeEventListener('change', onControlsChange);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerleave', onPointerLeave);
+      controls.dispose();
+      disposeObject3D(scene);
+      renderer.dispose();
+      controllerRef.current = null;
+    };
+    // Mount WebGL scene once; live prop changes update scene objects in dedicated effects below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Sync venue live/offline/highlighted/chained/filtered visual states into 3D meshes
+  useEffect(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+
+    for (const venue of allVenues) {
+      const handle = ctrl.models.venueHandles.get(venue.id);
+      if (!handle) continue;
+      const isChained = stopIndexById.has(venue.id);
+      const isPreview = previewVenueId === venue.id;
+      const matchesCategory =
+        activeCategory === null ||
+        activeCategory === 'all' ||
+        venue.category === activeCategory;
+      const isDimmed =
+        !isChained &&
+        (!venue.isLive || (activeCategory !== null && !matchesCategory));
+
+      handle.setVisualState({
+        isLive: venue.isLive,
+        isChained,
+        isPreview,
+        isDimmed,
+      });
+    }
+
+    // Highlight active start / target stages & entrance gate
+    ctrl.models.setEntryHighlighted(startPoint.id === 'ENTRY_QR');
+    for (const stage of ALL_STAGE_ANCHORS) {
+      const sh = ctrl.models.stageHandles.get(stage.id);
+      if (!sh) continue;
+      const isHl =
+        windowContext?.toStage === stage.id || startPoint.id === stage.id;
+      sh.setHighlighted(isHl);
+    }
+
+    // Move 3D pulsing start beacon to current startPoint
+    ctrl.startMarkerGroup.position.copy(coordsToWorld(startPoint.coords, 0));
+    ctrl.requestRender();
+  }, [
+    allVenues,
+    activeCategory,
+    previewVenueId,
+    stopIndexById,
+    startPoint,
+    windowContext?.toStage,
+  ]);
+
+  // Rebuild elevated 3D animated route ribbons whenever stops/preview/onward target change
+  useEffect(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+
+    // Clear previous route geometries & textures cleanly
+    disposeObject3D(ctrl.routeGroup);
+    ctrl.routeGroup.clear();
+    ctrl.routeTextures = [];
+    ctrl.routeDraws = [];
+    const drawStart = performance.now();
+    const animateDraw = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const registerDraw = (geo: THREE.TubeGeometry, segs: number, radial: number, delay: number) => {
+      if (!animateDraw) return;
+      const perSeg = radial * 6;
+      geo.setDrawRange(0, perSeg);
+      ctrl.routeDraws.push({ geo, perSeg, segs, start: drawStart + delay });
+    };
+    let drawOrder = 0;
+
+    const addAnimatedRouteRibbon = (
+      from: MapCoordinate,
+      to: MapCoordinate,
+      primaryHex: string,
+      brightHex: string,
+      radius: number,
+      elevation: number,
+      dashed = false,
+    ) => {
+      const curve = buildElevatedRouteCurve(from, to, elevation);
+      const len = curve.getLength();
+      const segs = Math.max(24, Math.round(len * 2.2));
+
+      // Outer translucent additive halo tube
+      const haloGeo = new THREE.TubeGeometry(curve, segs, radius * 2.05, 8, false);
+      const delay = drawOrder * 260;
+      drawOrder += 1;
+      registerDraw(haloGeo, segs, 8, delay);
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: primaryHex,
+        transparent: true,
+        opacity: dashed ? 0.16 : 0.28,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      ctrl.routeGroup.add(new THREE.Mesh(haloGeo, haloMat));
+
+      // Inner luminous directional chevron tube
+      const flowTex = createRouteFlowTexture(primaryHex, brightHex);
+      flowTex.repeat.set(Math.max(2, Math.round(len / 5.5)), 1);
+      ctrl.routeTextures.push(flowTex);
+
+      const coreGeo = new THREE.TubeGeometry(curve, segs, radius, 10, false);
+      registerDraw(coreGeo, segs, 10, delay);
+      const coreMat = new THREE.MeshBasicMaterial({
+        map: flowTex,
+        transparent: dashed,
+        opacity: dashed ? 0.88 : 1,
+      });
+      ctrl.routeGroup.add(new THREE.Mesh(coreGeo, coreMat));
+    };
+
+    // 1. Multi-stop chained segments (Start -> Stop 1 -> Stop 2 -> ...)
+    let prevCoord = startPoint.coords;
+    for (const stop of chainedStops) {
+      addAnimatedRouteRibbon(
+        prevCoord,
+        stop.coords,
+        routeConfirmed ? '#1F9A3B' : '#2DBE4E',
+        routeConfirmed ? '#EAFFF0' : '#C8F2D2',
+        0.34,
+        0.72,
+        false,
+      );
+      prevCoord = stop.coords;
+    }
+
+    const lastChainedCoords =
+      chainedStops.length > 0
+        ? chainedStops[chainedStops.length - 1].coords
+        : startPoint.coords;
+
+    // 2. Preview candidate segment
+    if (previewVenue) {
+      const infeasible = Boolean(previewOption && !previewOption.fitsInBudget);
+      addAnimatedRouteRibbon(
+        lastChainedCoords,
+        previewVenue.coords,
+        infeasible ? '#FF5A1F' : '#FF3E8E',
+        infeasible ? '#FFD9C9' : '#FFD1E3',
+        0.28,
+        0.66,
+        false,
+      );
+    }
+
+    // 3. Onward segment to next concert stage
+    const finalEndpoint = previewVenue
+      ? previewVenue.coords
+      : chainedStops.length > 0
+        ? chainedStops[chainedStops.length - 1].coords
+        : null;
+
+    if (finalEndpoint && nextStageAnchor) {
+      const infeasible = Boolean(previewOption && !previewOption.fitsInBudget);
+      addAnimatedRouteRibbon(
+        finalEndpoint,
+        nextStageAnchor.coords,
+        infeasible ? '#FF5A1F' : '#2DBE4E',
+        infeasible ? '#FFD9C9' : '#C8F2D2',
+        0.22,
+        0.88,
+        true,
+      );
+    }
+
+    ctrl.requestRender();
+  }, [
+    startPoint.coords,
+    chainedStops,
+    previewVenue,
+    previewOption,
+    nextStageAnchor,
+    routeConfirmed,
+  ]);
+
+  const resetCamera = useCallback(() => {
+    setAutoOrbit(false);
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    const aspect = ctrl.camera.aspect || 1;
+    ctrl.desiredDistance = null;
+    ctrl.desiredCameraPos = getDefaultCameraPosition(aspect);
+    ctrl.desiredTarget = DEFAULT_TARGET.clone();
+    ctrl.requestRender();
+  }, []);
+
+  const adjustZoom = useCallback((direction: 'in' | 'out') => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    ctrl.desiredCameraPos = null;
+    ctrl.desiredTarget = null;
+    const currentDist =
+      ctrl.desiredDistance ??
+      ctrl.camera.position.distanceTo(ctrl.controls.target);
+    const factor = direction === 'in' ? 0.72 : 1.38;
+    ctrl.desiredDistance = THREE.MathUtils.clamp(
+      currentDist * factor,
+      MIN_CAMERA_DISTANCE,
+      MAX_CAMERA_DISTANCE,
+    );
+    ctrl.requestRender();
+  }, []);
+
+  const hoveredVenue = hoveredVenueId
+    ? allVenues.find((v) => v.id === hoveredVenueId) ?? null
+    : null;
 
   return (
     <section
       aria-label="Hartă interactivă 3D NIBIRU"
-      className="relative h-[41dvh] min-h-[295px] max-h-[395px] w-full overflow-hidden rounded-3xl border border-white/12 bg-[#070B14] select-none touch-none shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
+      className={cn(
+        'overflow-hidden bg-[#0E1E38] select-none touch-none transition-[border-radius] duration-200',
+        isExpanded
+          ? 'fixed inset-0 z-50 h-dvh w-screen rounded-none'
+          : 'sticker relative h-[52dvh] min-h-[380px] max-h-[520px] w-full rounded-[20px]',
+      )}
     >
-      {/* Subtle Coastal Glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_78%_14%,rgba(14,165,233,0.16),transparent_45%),radial-gradient(circle_at_50%_92%,rgba(16,185,129,0.12),transparent_48%)]"
-      />
-
-      {/* Interactive 3D Perspective Stage */}
-      <div
-        className="absolute inset-0 flex items-center justify-center cursor-grab active:cursor-grabbing"
-        style={{ perspective: '980px' }}
-      >
-        <div
-          style={{
-            position: 'relative',
-            width: GROUND_W,
-            height: GROUND_H,
-            transformStyle: 'preserve-3d',
-            transform: `translate3d(0px, 16px, 0px) scale(${camera.zoom}) rotateX(${camera.pitch}deg) rotateZ(${camera.bearing}deg)`,
-            transition: dragRef.current?.active
-              ? 'none'
-              : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-          }}
-        >
-          {/* Base Extruded Coastal Grounds Slab */}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 rounded-[26px] border border-white/15 bg-[#0D1322]"
-            style={{
-              boxShadow:
-                '0 22px 46px rgba(0, 0, 0, 0.78), inset 0 0 36px rgba(15, 23, 42, 0.9)',
-            }}
-          />
-
-          {/* Ground-Plane Coastal Map & Multi-Segment Animated Route Polylines */}
-          <svg
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-0 h-full w-full rounded-[26px]"
-            style={{ transform: 'translateZ(1.5px)' }}
-          >
-            {/* Coastal Black Sea Strip */}
-            <path
-              d="M 62 0 L 100 0 L 100 40 Q 86 24 62 0 Z"
-              fill="rgba(14, 165, 233, 0.14)"
-            />
-
-            {/* Main Pedestrian Promenades */}
-            <g
-              stroke="rgba(148, 163, 184, 0.16)"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              fill="none"
-            >
-              <path d="M 50 92 L 50 56 L 82 13" />
-              <path d="M 50 56 L 16 16" />
-              <path d="M 50 56 L 86 74" />
-              <path d="M 14 52 Q 50 62 78 52" />
-              <path d="M 22 34 L 74 34" />
-            </g>
-
-            {/* Central Plaza Ring */}
-            <circle
-              cx="50"
-              cy="54"
-              r="7.5"
-              fill="rgba(59, 130, 246, 0.08)"
-              stroke="rgba(148, 163, 184, 0.22)"
-              strokeWidth="0.6"
-            />
-
-            {/* Secondary Onward Segment: Final Stop/Candidate -> Concert Stage */}
-            {onwardSegment ? (
-              <path
-                d={onwardSegment}
-                fill="none"
-                stroke={
-                  previewOption && !previewOption.fitsInBudget
-                    ? '#EF4444'
-                    : '#10B981'
-                }
-                strokeWidth="1.3"
-                strokeDasharray="2.4 2.4"
-                strokeLinecap="round"
-                opacity="0.9"
-              />
-            ) : null}
-
-            {/* Chained Multi-Stop Route Segments (Start -> 1 -> 2 -> ...) */}
-            {chainedSegments.map((d, i) => (
-              <g key={`chain-seg-${i}`}>
-                <path
-                  d={d}
-                  fill="none"
-                  stroke={routeConfirmed ? '#10B981' : '#38BDF8'}
-                  strokeWidth="3.8"
-                  strokeLinecap="round"
-                  opacity="0.3"
-                />
-                <path
-                  d={d}
-                  fill="none"
-                  stroke={routeConfirmed ? '#34D399' : '#38BDF8'}
-                  strokeWidth="1.65"
-                  strokeDasharray="4 2.2"
-                  strokeLinecap="round"
-                  className="animate-route-flow"
-                />
-              </g>
-            ))}
-
-            {/* Candidate Next-Stop Preview Segment */}
-            {previewSegment ? (
-              <>
-                <path
-                  d={previewSegment}
-                  fill="none"
-                  stroke={
-                    previewOption && !previewOption.fitsInBudget
-                      ? '#EF4444'
-                      : '#38BDF8'
-                  }
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                  opacity="0.22"
-                />
-                <path
-                  d={previewSegment}
-                  fill="none"
-                  stroke={
-                    previewOption && !previewOption.fitsInBudget
-                      ? '#F87171'
-                      : '#7DD3FC'
-                  }
-                  strokeWidth="1.4"
-                  strokeDasharray="3.5 2.4"
-                  strokeLinecap="round"
-                  className="animate-route-flow"
-                />
-              </>
-            ) : null}
-          </svg>
-
-          {/* Pulsing Start Pin */}
-          <div
-            style={{
-              position: 'absolute',
-              left: startPos.left,
-              top: startPos.top,
-              transformStyle: 'preserve-3d',
-              transform: 'translateZ(2px)',
-              pointerEvents: 'none',
-            }}
-          >
-            <span
-              aria-hidden="true"
-              className="animate-pin-radar absolute left-0 top-0 h-8 w-8 rounded-full border-2 border-cyan-400 bg-cyan-400/20"
-            />
-            <span
-              aria-hidden="true"
-              className="absolute left-0 top-0 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-cyan-400 shadow-[0_0_14px_#22D3EE]"
-            />
+      {/* Interactive Three.js WebGL stage */}
+      <div ref={stageWrapRef} className="relative h-full w-full cursor-grab active:cursor-grabbing">
+        {webglFailed ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-asphalt p-6 text-center">
+            <p className="text-[16px] font-extrabold text-lane">
+              Harta 3D nu merge pe acest dispozitiv
+            </p>
+            <p className="max-w-xs text-[14px] text-ink-2">
+              Poți alege în continuare locațiile live din lista de mai jos.
+            </p>
           </div>
+        ) : (
+          <canvas ref={canvasRef} className="block h-full w-full outline-none" />
+        )}
 
-          {/* Entrance Gate Arch 3D Block */}
-          <div
-            style={{
-              position: 'absolute',
-              left: entryPos.left,
-              top: entryPos.top,
-              transformStyle: 'preserve-3d',
-            }}
-          >
-            <ExtrudedPrism
-              w={42}
-              d={14}
-              h={ENTRY_QR_ANCHOR.heightPx}
-              topColor="#06B6D4"
-              frontColor="#0E7490"
-              sideColor="#155E75"
-              glowColor="#22D3EE"
-              highlighted={startPoint.id === 'ENTRY_QR'}
-            />
+        {/* Projected 3D-to-2D pins & landmark labels */}
+        {!webglFailed ? (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
             <div
-              style={{
-                position: 'absolute',
-                left: 0,
-                top: 0,
-                transform: `translate3d(0px, 14px, 12px) ${billboardInverse} translate3d(-50%, 0%, 0px)`,
-                pointerEvents: 'none',
-              }}
+              ref={entryPinRef}
+              className="pointer-events-none absolute top-0 left-0 will-change-transform"
+              style={{ opacity: 0 }}
             >
-              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-cyan-300/60 bg-[#071D26]/95 px-2.5 py-0.5 text-[10px] font-semibold text-cyan-200 shadow-lg">
-                📍 Intrarea Principală (QR)
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 whitespace-nowrap rounded-[8px] px-2 py-1 text-[12px] font-extrabold shadow-[0_6px_12px_-4px_rgb(0_0_0/0.7)]',
+                  startPoint.id === 'ENTRY_QR'
+                    ? 'bg-pink text-ink ring-2 ring-paper'
+                    : 'bg-paper text-ink',
+                )}
+              >
+                <IconPin size={13} />
+                Intrarea Principală (QR)
               </span>
             </div>
-          </div>
 
-          {/* 3 Extruded Festival Stages */}
-          {ALL_STAGE_ANCHORS.map((stage) => {
-            const pos = toPx(stage.coords);
-            const isNextTarget = windowContext?.toStage === stage.id;
-            const isStartStage = startPoint.id === stage.id;
-            const palette =
-              stage.id === 'Main Stage'
-                ? {
-                    top: '#F59E0B',
-                    front: '#B45309',
-                    side: '#78350F',
-                    pill: 'border-amber-400/50 text-amber-200',
-                  }
-                : stage.id === 'Side Stage'
-                  ? {
-                      top: '#38BDF8',
-                      front: '#0369A1',
-                      side: '#0C4A6E',
-                      pill: 'border-sky-400/50 text-sky-200',
-                    }
-                  : {
-                      top: '#10B981',
-                      front: '#047857',
-                      side: '#064E3B',
-                      pill: 'border-emerald-400/50 text-emerald-200',
-                    };
-
-            return (
-              <div
-                key={stage.id}
-                style={{
-                  position: 'absolute',
-                  left: pos.left,
-                  top: pos.top,
-                  transformStyle: 'preserve-3d',
-                }}
-              >
-                <ExtrudedPrism
-                  w={stage.id === 'Main Stage' ? 54 : 42}
-                  d={stage.id === 'Main Stage' ? 30 : 24}
-                  h={stage.heightPx}
-                  topColor={palette.top}
-                  frontColor={palette.front}
-                  sideColor={palette.side}
-                  glowColor={palette.top}
-                  highlighted={isNextTarget || isStartStage}
-                />
+            {ALL_STAGE_ANCHORS.map((stage) => {
+              const isNextTarget = windowContext?.toStage === stage.id;
+              const brand = STAGE_BRAND[stage.id as keyof typeof STAGE_BRAND];
+              return (
                 <div
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    top: 0,
-                    transform: `translate3d(0px, 0px, ${stage.heightPx + 12}px) ${billboardInverse} translate3d(-50%, -100%, 0px)`,
-                    pointerEvents: 'none',
+                  key={stage.id}
+                  ref={(el) => {
+                    if (el) stagePinRefs.current.set(stage.id, el);
+                    else stagePinRefs.current.delete(stage.id);
                   }}
+                  className="pointer-events-none absolute top-0 left-0 will-change-transform"
+                  style={{ opacity: 0 }}
                 >
                   <span
                     className={cn(
-                      'inline-flex items-center gap-1 whitespace-nowrap rounded-lg border bg-[#0A0F1C]/92 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide shadow-md',
-                      palette.pill,
-                      isNextTarget && 'ring-1 ring-white/55',
+                      'road-sign inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1 text-[12px] font-extrabold tracking-[0.06em] uppercase',
+                      `sign-${brand.tone}`,
+                      isNextTarget && 'ring-[3px] ring-arrow',
                     )}
                   >
-                    {isNextTarget ? '🎵 ' : ''}
+                    {isNextTarget ? <IconStage size={13} /> : null}
                     {stage.shortLabel}
                   </span>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
 
-          {/* 13 Extruded Interactive Venue Buildings (Live vs Cold-Start Offline) */}
-          {allVenues.map((venue) => {
-            const pos = toPx(venue.coords);
-            const cat = CATEGORY_META[venue.category];
-            const ranked = rankedById.get(venue.id);
-            const stopNumber = stopIndexById.get(venue.id);
-            const isChained = stopNumber !== undefined;
-            const isPreview = previewVenueId === venue.id;
-            const matchesCategory =
-              activeCategory === null ||
-              activeCategory === 'all' ||
-              venue.category === activeCategory;
+            {allVenues.map((venue) => {
+              const brand = CATEGORY_BRAND[venue.category];
+              const ranked = rankedById.get(venue.id);
+              const stopNumber = stopIndexById.get(venue.id);
+              const isChained = stopNumber !== undefined;
+              const isPreview = previewVenueId === venue.id;
+              const isHovered = hoveredVenueId === venue.id;
 
-            const isHighlighted = isChained || isPreview;
-            const isDimmed =
-              !isChained && (!venue.isLive || (activeCategory !== null && !matchesCategory));
+              const showRankedPill =
+                !isChained &&
+                venue.isLive &&
+                ranked &&
+                (isPreview || ranked.rank <= 3 || activeCategory !== null);
 
-            const showRankedPill =
-              !isChained &&
-              venue.isLive &&
-              ranked &&
-              (isPreview || ranked.rank <= 3 || activeCategory !== null);
+              const showZoomedName =
+                !isChained && !showRankedPill && (isHovered || (zoomPercent >= 165 && venue.isLive));
 
-            return (
-              <div
-                key={venue.id}
-                style={{
-                  position: 'absolute',
-                  left: pos.left,
-                  top: pos.top,
-                  transformStyle: 'preserve-3d',
-                  zIndex: isChained ? 50 : isPreview ? 40 : venue.isLive ? 20 : 5,
-                }}
-              >
-                <ExtrudedPrism
-                  w={venue.widthPx}
-                  d={venue.depthPx}
-                  h={venue.heightPx}
-                  topColor={venue.isLive || isChained ? cat.topHex : '#273147'}
-                  frontColor={venue.isLive || isChained ? cat.frontHex : '#1B2233'}
-                  sideColor={venue.isLive || isChained ? cat.sideHex : '#141927'}
-                  glowColor={isChained ? '#10B981' : cat.accentHex}
-                  highlighted={isHighlighted}
-                  dimmed={isDimmed}
-                />
-
-                {/* Clickable Pin / Numbered Waypoint */}
+              return (
                 <button
+                  key={venue.id}
+                  ref={(el) => {
+                    if (el) venuePinRefs.current.set(venue.id, el);
+                    else venuePinRefs.current.delete(venue.id);
+                  }}
                   type="button"
                   id={`map-venue-pin-${venue.id}`}
                   aria-label={`${venue.name}${venue.isLive ? ' (Live)' : ' (Fără date)'}`}
@@ -675,118 +987,127 @@ export function FestivalMap3DView({
                       onSelectVenue(venue.id);
                     }
                   }}
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    top: 0,
-                    transform: `translate3d(0px, 0px, ${(isHighlighted ? venue.heightPx + 8 : venue.heightPx) + 14}px) ${billboardInverse} translate3d(-50%, -100%, 0px)`,
-                  }}
+                  style={{ opacity: 0 }}
                   className={cn(
-                    'focus:outline-none',
-                    venue.isLive || isChained
-                      ? 'cursor-pointer'
-                      : 'pointer-events-none opacity-45',
+                    'absolute top-0 left-0 will-change-transform',
+                    isChained ? 'z-30' : isPreview || isHovered ? 'z-20' : 'z-10',
+                    venue.isLive || isChained ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none',
                   )}
                 >
                   {isChained ? (
                     <span
                       data-testid={`map-stop-badge-${stopNumber}`}
-                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-600 px-2 py-0.5 font-mono text-[10px] font-bold text-white shadow-[0_0_20px_rgba(16,185,129,0.85)]"
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-arrow py-1 pr-2.5 pl-1 text-[12px] font-extrabold text-ink ring-2 ring-ink shadow-[0_6px_14px_-4px_rgb(0_0_0/0.75)]"
                     >
-                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-white text-[10px] font-black text-emerald-700">
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-ink font-mono text-[11px] text-arrow">
                         {stopNumber}
                       </span>
-                      <span className="max-w-[84px] truncate">{venue.name}</span>
+                      <span className="max-w-[96px] truncate">{venue.name}</span>
                     </span>
                   ) : showRankedPill && ranked ? (
                     <span
                       className={cn(
-                        'inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums shadow-lg transition-transform active:scale-95',
+                        'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 font-mono text-[12px] font-bold tabular-nums shadow-[0_6px_14px_-4px_rgb(0_0_0/0.75)] transition-transform active:scale-95',
                         isPreview
-                          ? 'border-white bg-night-cobalt text-white scale-110 shadow-[0_0_20px_rgba(59,130,246,0.85)]'
+                          ? 'scale-110 bg-pink text-ink ring-2 ring-paper'
                           : !ranked.fitsInBudget
-                            ? 'border-red-400/50 bg-[#210E12]/95 text-red-200'
-                            : 'border-white/25 bg-[#0D1424]/95 text-white hover:border-white/60',
+                            ? 'bg-stop text-ink ring-2 ring-ink'
+                            : 'bg-paper text-ink ring-2 ring-ink',
                       )}
                     >
                       <span>#{ranked.rank}</span>
-                      <span className="opacity-60">•</span>
+                      <span className="opacity-50">·</span>
                       <span>{ranked.legFinishMinutes}m</span>
+                    </span>
+                  ) : showZoomedName ? (
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-paper px-2.5 py-1 text-[12px] font-bold text-ink shadow-[0_6px_14px_-4px_rgb(0_0_0/0.75)]">
+                      <span
+                        className="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-ink"
+                        style={{ backgroundColor: venue.isLive ? brand.hex : '#8A857C' }}
+                      />
+                      <span className="max-w-[120px] truncate">{venue.name}</span>
                     </span>
                   ) : venue.isLive ? (
                     <span
-                      className="inline-block h-3.5 w-3.5 rounded-full border-2 border-white/75 shadow"
-                      style={{ backgroundColor: cat.accentHex }}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded-full ring-[3px] ring-ink shadow-[0_3px_8px_rgb(0_0_0/0.6)] transition-transform hover:scale-125"
+                      style={{ backgroundColor: brand.hex }}
                     />
                   ) : null}
                 </button>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
 
-      {/* Top-Left Live Status / Chain Legend */}
-      <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 max-w-[54%] rounded-xl border border-white/12 bg-[#0A0F1D]/92 px-2.5 py-1.5 backdrop-blur-md">
+      {/* Bottom-left status sign */}
+      <div
+        role="status"
+        className="pointer-events-none absolute bottom-3 left-3 z-20 max-w-[calc(100%-1.5rem)] rounded-[12px] bg-paper px-3 py-2 text-ink shadow-[0_8px_16px_-6px_rgb(0_0_0/0.7)] sm:max-w-[60%]"
+      >
         {chainedStops.length > 0 ? (
           <>
-            <p className="truncate text-[11px] font-semibold text-emerald-300">
-              Rută: {chainedStops.length}{' '}
-              {chainedStops.length === 1 ? 'oprire' : 'opriri'}
+            <p className="truncate text-[13px] font-extrabold">
+              Rută: {chainedStops.length} {chainedStops.length === 1 ? 'oprire' : 'opriri'}
               {windowContext ? ` → ${windowContext.toStage}` : ''}
             </p>
-            <p className="truncate font-mono text-[10px] text-night-secondary">
+            <p className="truncate font-mono text-[11px] font-semibold text-ink/70">
               {chainedStops.map((s, i) => `${i + 1}.${s.name}`).join(' → ')}
             </p>
           </>
         ) : liveCount === 0 ? (
           <>
-            <p className="truncate text-[11px] font-semibold text-amber-200">
-              ⚪ 0 locații LIVE încă
+            <p className="flex items-center gap-1.5 truncate text-[13px] font-extrabold">
+              <LiveBeacon live={false} /> 0 locații LIVE încă
             </p>
-            <p className="truncate text-[10px] text-night-secondary">
+            <p className="truncate text-[11px] font-semibold text-ink/70">
               Așteptăm date live din /staff
             </p>
           </>
         ) : previewOption ? (
           <>
-            <p className="truncate text-[11px] font-semibold text-white">
+            <p className="truncate text-[13px] font-extrabold">
               #{previewOption.rank} {previewOption.venue.name}
             </p>
-            <p className="truncate font-mono text-[10px] text-cyan-300 tabular-nums">
-              🚶 {previewOption.walkToVenueMinutes}m
+            <p className="flex items-center gap-1 truncate font-mono text-[11px] font-semibold text-ink/75 tabular-nums">
+              <IconWalk size={12} /> {previewOption.walkToVenueMinutes}m
               {windowContext
-                ? ` • +${previewOption.walkToConcertMinutes}m → ${windowContext.toStage}`
-                : ` • gata în ${previewOption.legFinishMinutes}m`}
+                ? ` · +${previewOption.walkToConcertMinutes}m → ${windowContext.toStage}`
+                : ` · gata în ${previewOption.legFinishMinutes}m`}
+            </p>
+          </>
+        ) : hoveredVenue ? (
+          <>
+            <p className="truncate text-[13px] font-extrabold">{hoveredVenue.name}</p>
+            <p className="flex items-center gap-1.5 truncate text-[11px] font-semibold text-ink/70">
+              <LiveBeacon live={hoveredVenue.isLive} />
+              {hoveredVenue.isLive ? 'LIVE · apasă pentru detalii' : 'Offline · fără date live'}
             </p>
           </>
         ) : (
           <>
-            <p className="truncate text-[11px] font-semibold text-emerald-300">
-              🟢 {liveCount} {liveCount === 1 ? 'locație' : 'locații'} LIVE
+            <p className="flex items-center gap-1.5 truncate text-[13px] font-extrabold">
+              <LiveBeacon live /> {liveCount} {liveCount === 1 ? 'locație' : 'locații'} LIVE
             </p>
-            <p className="truncate text-[10px] text-night-secondary">
-              Alege o categorie mai jos
-            </p>
+            <p className="truncate text-[11px] font-semibold text-ink/70">Alege o categorie mai jos</p>
           </>
         )}
       </div>
 
-      {/* Top-Right 3D Orbit / Reset / Zoom Controls */}
-      <div className="absolute top-2.5 right-2.5 z-20 flex flex-col gap-1.5">
-        <div className="flex items-center gap-1">
+      {/* Top-right orbit / reset / expand / zoom controls */}
+      <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             id="map-3d-orbit-btn"
             onClick={() => setAutoOrbit((prev) => !prev)}
+            aria-pressed={autoOrbit}
             className={cn(
-              'inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold backdrop-blur-md transition cursor-pointer active:scale-95',
-              autoOrbit
-                ? 'border-night-cobalt bg-night-cobalt text-white'
-                : 'border-white/14 bg-[#0D1322]/90 text-night-ink hover:border-white/30',
+              'inline-flex h-10 items-center gap-1.5 rounded-[10px] px-2.5 text-[12px] font-extrabold transition cursor-pointer active:scale-95 shadow-[0_6px_12px_-6px_rgb(0_0_0/0.8)]',
+              autoOrbit ? 'bg-arrow text-ink' : 'bg-paper text-ink hover:bg-white',
             )}
           >
-            <Compass className="h-3.5 w-3.5" />
+            <Compass className="h-4 w-4" />
             <span>3D Orbit</span>
           </button>
 
@@ -796,36 +1117,55 @@ export function FestivalMap3DView({
             onClick={resetCamera}
             aria-label="Reset View"
             title="Reset View"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/14 bg-[#0D1322]/90 text-night-ink backdrop-blur-md hover:border-white/30 active:scale-95 cursor-pointer"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] bg-paper text-ink shadow-[0_6px_12px_-6px_rgb(0_0_0/0.8)] hover:bg-white active:scale-95 cursor-pointer"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            id="map-3d-expand-btn"
+            onClick={() => setIsExpanded((prev) => !prev)}
+            aria-label={isExpanded ? 'Micșorează harta' : 'Extinde harta'}
+            title={isExpanded ? 'Micșorează harta' : 'Extinde harta'}
+            className={cn(
+              'inline-flex h-10 w-10 items-center justify-center rounded-[10px] shadow-[0_6px_12px_-6px_rgb(0_0_0/0.8)] transition active:scale-95 cursor-pointer',
+              isExpanded ? 'bg-pink text-ink' : 'bg-paper text-ink hover:bg-white',
+            )}
+          >
+            {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
         </div>
 
-        <div className="flex items-center justify-end gap-1">
+        <div className="flex items-center gap-1.5">
+          <span className="pointer-events-none rounded-[8px] bg-ink/85 px-2 py-1 font-mono text-[11px] font-bold text-lane tabular-nums">
+            {zoomPercent}%
+          </span>
           <button
             type="button"
             aria-label="Zoom out"
-            onClick={() => adjustZoom(-0.1)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/14 bg-[#0D1322]/90 text-night-secondary hover:text-white backdrop-blur-md active:scale-95 cursor-pointer"
+            title="Zoom out"
+            onClick={() => adjustZoom('out')}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] bg-paper text-ink shadow-[0_6px_12px_-6px_rgb(0_0_0/0.8)] hover:bg-white active:scale-95 cursor-pointer"
           >
-            <Minus className="h-3.5 w-3.5" />
+            <Minus className="h-4 w-4" strokeWidth={3} />
           </button>
           <button
             type="button"
             aria-label="Zoom in"
-            onClick={() => adjustZoom(0.1)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/14 bg-[#0D1322]/90 text-night-secondary hover:text-white backdrop-blur-md active:scale-95 cursor-pointer"
+            title="Zoom in"
+            onClick={() => adjustZoom('in')}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] bg-paper text-ink shadow-[0_6px_12px_-6px_rgb(0_0_0/0.8)] hover:bg-white active:scale-95 cursor-pointer"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" strokeWidth={3} />
           </button>
         </div>
       </div>
 
-      {/* Bottom Gesture Hint */}
-      <div className="pointer-events-none absolute bottom-2 inset-x-3 z-10 flex items-center justify-between text-[10px] text-night-secondary/85">
-        <span className="rounded-full bg-[#0A0F1D]/85 px-2.5 py-0.5 border border-white/10">
-          Trage pentru 3D • Atinge clădirile LIVE
+      {/* Gesture hint (desktop only; on phones the status sign owns the bottom) */}
+      <div className="pointer-events-none absolute right-3 bottom-3 z-10 hidden sm:block">
+        <span className="rounded-full bg-ink/80 px-2.5 py-1 text-[11px] font-semibold text-lane">
+          Trage 3D · Pinch/Scroll zoom · Atinge locațiile LIVE
         </span>
       </div>
     </section>

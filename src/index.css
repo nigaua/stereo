@@ -1,73 +1,85 @@
 @import "tailwindcss";
 
+/*
+ * SetRoute brand world — "Road Sticker Sheet"
+ * Halftone asphalt ground · white die-cut stickers · cracked hot-pink bubble lettering
+ * outlined in ultramarine · the green route arrow as the only primary action.
+ */
 @theme {
-  /* Unified High-Contrast Night-Festival Tokens (NIBIRU) */
-  --color-night-bg: #080A10;
-  --color-night-surface: #101522;
-  --color-night-elevated: #171E2E;
-  --color-night-ink: #F8FAFC;
-  --color-night-secondary: #94A3B8;
-  --color-night-muted: #64748B;
-  --color-night-cobalt: #3B82F6;
-  --color-night-emerald: #10B981;
-  --color-night-amber: #F59E0B;
-  --color-night-coral: #EF4444;
+  /* Brand palette */
+  --color-asphalt: #121212;
+  --color-asphalt-raised: #1c1c1e;
+  --color-asphalt-high: #2a2a2d;
+  --color-paper: #fbf8f2;
+  --color-paper-dim: #e9e4da;
+  --color-lane: #f2efe8;
+  --color-ink: #121212;
+  --color-ink-2: #a8a39a;
+  --color-ink-3: #8a857c;
+  --color-pink: #ff3e8e;
+  --color-pink-deep: #e0206f;
+  --color-pink-soft: #ffd1e3;
+  --color-ultramarine: #2e33e6;
+  --color-ultramarine-soft: #c9cbff;
+  --color-arrow: #2dbe4e;
+  --color-arrow-deep: #1f9a3b;
+  --color-arrow-soft: #c8f2d2;
+  --color-signal: #ffd23f;
+  --color-signal-soft: #fff1bd;
+  --color-mint: #7cf0a6;
+  --color-stop: #ff5a1f;
+  --color-stop-soft: #ffd9c9;
 
-  /* Semantic UI Aliases (aligned to dark NIBIRU surfaces) */
-  --color-canvas: #080A10;
-  --color-surface: #101522;
-  --color-surface-subtle: #171E2E;
-  --color-ink: #F8FAFC;
-  --color-ink-secondary: #94A3B8;
-  --color-ink-muted: #64748B;
-  --color-border: rgba(255, 255, 255, 0.10);
-  --color-border-strong: rgba(255, 255, 255, 0.18);
-
-  --color-accent: #3B82F6;
-  --color-accent-hover: #2563EB;
-  --color-accent-soft: rgba(59, 130, 246, 0.14);
-  --color-accent-border: rgba(59, 130, 246, 0.32);
-
-  --color-success: #10B981;
-  --color-success-soft: rgba(16, 185, 129, 0.14);
-  --color-warning: #F59E0B;
-  --color-warning-soft: rgba(245, 158, 11, 0.14);
-  --color-danger: #EF4444;
-  --color-danger-soft: rgba(239, 68, 68, 0.14);
+  /* Legacy aliases (kept so older class names resolve to the brand world) */
+  --color-night-bg: #121212;
+  --color-night-surface: #1c1c1e;
+  --color-night-elevated: #2a2a2d;
+  --color-night-ink: #f2efe8;
+  --color-night-secondary: #a8a39a;
+  --color-night-muted: #8a857c;
+  --color-night-cobalt: #2e33e6;
+  --color-night-emerald: #2dbe4e;
+  --color-night-amber: #ffd23f;
+  --color-night-coral: #ff5a1f;
 
   /* Typography */
-  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: "Bagel Fat One", "Overpass Variable", system-ui, sans-serif;
+  --font-sans: "Overpass Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Overpass Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Radii */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
+  --radius-sticker: 18px;
+  --radius-sign: 10px;
 
-  /* Shadows */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 4px 16px -2px rgba(0, 0, 0, 0.48), 0 16px 36px -8px rgba(0, 0, 0, 0.55);
+  /* Motion */
+  --ease-drive: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: var(--color-night-bg);
-    color: var(--color-night-ink);
+    background-color: var(--color-asphalt);
+    color: var(--color-lane);
     color-scheme: dark;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    font-optical-sizing: auto;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
     margin: 0;
     min-height: 100dvh;
-    background-color: var(--color-night-bg);
-    color: var(--color-night-ink);
+    color: var(--color-lane);
     overflow-x: clip;
+    background-color: var(--color-asphalt);
+    /* Halftone asphalt: fine dot screen + soft grain */
+    background-image:
+      radial-gradient(rgb(255 255 255 / 0.055) 0.9px, transparent 1.25px),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 5px 5px, 160px 160px;
+    background-attachment: fixed;
   }
 
   code,
@@ -76,34 +88,152 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+
+  :focus-visible {
+    outline: 3px solid var(--color-ultramarine);
+    outline-offset: 3px;
+    border-radius: 10px;
+  }
+
+  ::selection {
+    background: var(--color-pink);
+    color: var(--color-ink);
+  }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-.night-glass {
-  background-color: rgba(16, 21, 34, 0.88);
-  backdrop-filter: blur(24px) saturate(165%);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
-  border-color: rgba(255, 255, 255, 0.11);
+.font-display {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: 0.005em;
 }
 
-.night-pill {
-  background-color: rgba(23, 30, 46, 0.88);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  border-color: rgba(255, 255, 255, 0.12);
+/* Bubble lettering: pink face, ultramarine outline, paper die-cut outside */
+.bubble-text {
+  font-family: var(--font-display);
+  color: var(--color-pink);
+  -webkit-text-stroke: 0;
+  paint-order: stroke fill;
+  text-shadow:
+    0 0 0 var(--color-ultramarine),
+    1.5px 0 0 var(--color-ultramarine),
+    -1.5px 0 0 var(--color-ultramarine),
+    0 1.5px 0 var(--color-ultramarine),
+    0 -1.5px 0 var(--color-ultramarine),
+    1px 1px 0 var(--color-ultramarine),
+    -1px -1px 0 var(--color-ultramarine),
+    1px -1px 0 var(--color-ultramarine),
+    -1px 1px 0 var(--color-ultramarine),
+    0 6px 14px rgb(0 0 0 / 0.45);
 }
 
-.night-card {
-  background-color: #101522;
-  border: 1px solid rgba(255, 255, 255, 0.10);
+/* Die-cut sticker surface */
+.sticker {
+  position: relative;
+  border-radius: var(--radius-sticker);
+  box-shadow:
+    0 0 0 3px var(--color-paper),
+    0 10px 18px -6px rgb(0 0 0 / 0.6),
+    0 2px 4px rgb(0 0 0 / 0.35);
 }
 
-.night-card-elevated {
-  background-color: #171E2E;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+/* Paper crack overlay for pink stickers (mirrors the logo letters) */
+.crackle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0.22;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='140' fill='none' stroke='%237a0f3d' stroke-width='1.1' stroke-linecap='round'%3E%3Cpath d='M8 22l18 6 9-4 14 9 6-3M40 120l10-14 15-3 6-12M120 12l-6 16 8 10-4 14 9 8M170 96l14-6 8 9 18-5M150 140l4-14 12-6M92 70l12 4 6-8 14 2M200 30l-10 12 4 10'/%3E%3C/svg%3E");
+  background-size: 220px 140px;
+}
+
+/* Dashed lane line divider */
+.lane-line {
+  height: 3px;
+  background-image: linear-gradient(90deg, var(--color-lane) 0 55%, transparent 55% 100%);
+  background-size: 22px 3px;
+  background-repeat: repeat-x;
+  opacity: 0.55;
+}
+
+.lane-line-v {
+  width: 3px;
+  background-image: linear-gradient(180deg, var(--color-lane) 0 55%, transparent 55% 100%);
+  background-size: 3px 22px;
+  background-repeat: repeat-y;
+}
+
+/* Caution tape strip for overlaps */
+.caution-tape {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--color-signal) 0 10px,
+    var(--color-ink) 10px 20px
+  );
+}
+
+/* Asphalt band surface (roads, docks, top bars) */
+.asphalt-band {
+  background-color: #161618;
+  background-image: radial-gradient(rgb(255 255 255 / 0.07) 0.9px, transparent 1.3px);
+  background-size: 4px 4px;
+}
+
+/* Road signs: colored face, inset contrasting border line, soft drop */
+.road-sign {
+  position: relative;
+  border-radius: var(--radius-sign);
+  background: var(--sign-face);
+  color: var(--sign-ink);
+  box-shadow:
+    inset 0 0 0 3px var(--sign-face),
+    inset 0 0 0 5px var(--sign-line),
+    0 8px 14px -8px rgb(0 0 0 / 0.7);
+}
+.sign-green { --sign-face: var(--color-arrow); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
+.sign-pink { --sign-face: var(--color-pink); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
+.sign-yellow { --sign-face: var(--color-signal); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
+.sign-blue { --sign-face: var(--color-ultramarine); --sign-line: var(--color-paper); --sign-ink: #ffffff; }
+.sign-paper { --sign-face: var(--color-paper); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
+.sign-mint { --sign-face: var(--color-mint); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
+.sign-stop { --sign-face: var(--color-stop); --sign-line: var(--color-paper); --sign-ink: var(--color-ink); }
+.sign-asphalt { --sign-face: var(--color-asphalt-raised); --sign-line: var(--color-lane); --sign-ink: var(--color-lane); }
+
+/* Vertical road spine used by the lineup + program timelines */
+.road-spine {
+  background-color: #1a1a1c;
+  background-image:
+    linear-gradient(180deg, var(--color-lane) 0 55%, transparent 55% 100%),
+    radial-gradient(rgb(255 255 255 / 0.08) 0.9px, transparent 1.3px);
+  background-size: 3px 22px, 4px 4px;
+  background-repeat: repeat-y, repeat;
+  background-position: center top, 0 0;
+  box-shadow:
+    inset 3px 0 0 var(--color-lane),
+    inset -3px 0 0 var(--color-lane),
+    0 0 0 3px var(--color-paper);
+}
+
+/* Ink stamp ("NU RATEZ", "PROTEJAT") */
+.stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  border-radius: 6px;
+  padding: 0.2em 0.55em;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ultramarine);
+  background: var(--color-paper);
+  box-shadow: inset 0 0 0 2px var(--color-ultramarine);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -115,47 +245,88 @@
   scrollbar-width: none;
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .night-glass,
-  .night-pill {
-    background-color: #101522;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}
-
-@keyframes route-dash-flow {
+/* Decorative loops — gated behind reduced-motion below */
+@keyframes lane-scroll {
   to {
-    stroke-dashoffset: -24;
+    background-position: 0 44px;
   }
 }
 
-@keyframes pin-radar {
-  0% {
-    transform: translate(-50%, -50%) scale(0.75);
-    opacity: 0.85;
+@keyframes lane-scroll-x {
+  to {
+    background-position: -44px 0;
   }
+}
+
+@keyframes beacon {
+  0%,
   100% {
-    transform: translate(-50%, -50%) scale(2.35);
+    box-shadow: 0 0 0 0 rgb(45 190 78 / 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgb(45 190 78 / 0);
+  }
+}
+
+@keyframes wave-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(1deg);
+  }
+}
+
+@keyframes qr-sweep {
+  0% {
+    transform: translateY(-120%);
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  24% {
+    opacity: 1;
+  }
+  28%,
+  100% {
+    transform: translateY(620%);
     opacity: 0;
   }
 }
 
-.animate-route-flow {
-  animation: route-dash-flow 1.15s linear infinite;
+.anim-qr-sweep {
+  animation: qr-sweep 6.5s ease-in-out 4.6s infinite;
 }
 
-.animate-pin-radar {
-  animation: pin-radar 2.1s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+.anim-lane-scroll {
+  animation: lane-scroll 1.4s linear infinite;
 }
 
+.anim-lane-scroll-x {
+  animation: lane-scroll-x 1.2s linear infinite;
+}
+
+.anim-beacon {
+  animation: beacon 1.8s ease-in-out infinite;
+}
+
+.anim-wave-bob {
+  animation: wave-bob 3.2s ease-in-out infinite;
+}
+
+/* Reduced motion: drop decorative loops only. Component state changes
+   are handled per-component (crossfades / instant swaps) via useBrandMotion. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  html {
+    scroll-behavior: auto;
+  }
+  .anim-lane-scroll,
+  .anim-lane-scroll-x,
+  .anim-beacon,
+  .anim-wave-bob,
+  .anim-qr-sweep {
+    animation: none !important;
   }
 }

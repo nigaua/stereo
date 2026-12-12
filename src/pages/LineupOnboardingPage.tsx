@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowRight, Clock, Sparkles, Users } from 'lucide-react';
+import { ArrowRight, X } from 'lucide-react';
 import {
   MOCK_LINEUP,
   STAGE_FILTERS,
@@ -16,8 +16,23 @@ import {
 import type { ActiveWindowContext } from '@/utils/routeCalculator';
 import { ArtistCard } from '@/components/ArtistCard';
 import { MyScheduleView } from '@/components/MyScheduleView';
-import { MapExplorerView } from '@/pages/MapExplorerView';
+import {
+  BubbleText,
+  FlipNumber,
+  LaneDivider,
+  LogoSticker,
+  RoadProgress,
+  RoadWipe,
+} from '@/components/brand/Brand';
+import { IconClock, IconUsers } from '@/components/brand/RoadIcons';
+import { BrandLogo } from '@/components/brand/Brand';
+import { STAGE_BRAND } from '@/design/brand';
+import { useBrandMotion } from '@/design/motion';
 import { cn } from '@/lib/cn';
+
+const MapExplorerView = lazy(() =>
+  import('@/pages/MapExplorerView').then((m) => ({ default: m.MapExplorerView })),
+);
 
 const STORAGE_KEY = 'setroute_nibiru_selected_artists_v1';
 const GROUP_SIZE_STORAGE_KEY = 'setroute_nibiru_group_size_v1';
@@ -25,8 +40,6 @@ const BUFFER_STORAGE_KEY = 'setroute_nibiru_buffer_min_v1';
 
 const GROUP_SIZE_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 const BUFFER_OPTIONS = [5, 10, 15, 20, 30] as const;
-
-const SPRING = { type: 'spring' as const, bounce: 0, duration: 0.28 };
 
 function loadInitialSelectedIds(): string[] {
   if (typeof window === 'undefined') return [];
@@ -59,10 +72,28 @@ function loadNumberPref(key: string, fallback: number, min: number, max: number)
   return fallback;
 }
 
-export function LineupOnboardingPage() {
-  const [selectedIds, setSelectedIds] = useState<string[]>(
-    loadInitialSelectedIds,
+function MapLoading() {
+  return (
+    <div className="flex min-h-[60dvh] flex-col items-center justify-center gap-5 text-center">
+      <motion.div
+        animate={{ scale: [1, 1.04, 1], rotate: [0, -1.5, 0] }}
+        transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
+      >
+        <BrandLogo width={200} />
+      </motion.div>
+      <div className="asphalt-band relative h-4 w-44 overflow-hidden rounded-full ring-[3px] ring-paper">
+        <div className="lane-line anim-lane-scroll-x absolute top-1/2 right-2 left-2 -translate-y-1/2" />
+      </div>
+      <p className="font-mono text-[13px] font-bold tracking-[0.08em] text-ink-2 uppercase">
+        Se asfaltează harta…
+      </p>
+    </div>
   );
+}
+
+export function LineupOnboardingPage() {
+  const motionKit = useBrandMotion();
+  const [selectedIds, setSelectedIds] = useState<string[]>(loadInitialSelectedIds);
   const [groupSize, setGroupSize] = useState<number>(() =>
     loadNumberPref(GROUP_SIZE_STORAGE_KEY, 2, 1, 8),
   );
@@ -71,9 +102,8 @@ export function LineupOnboardingPage() {
   );
   const [activeStage, setActiveStage] = useState<StageFilter>('Toate scenele');
   const [step, setStep] = useState<'select' | 'schedule' | 'map'>('select');
-  const [activeWindow, setActiveWindow] = useState<ActiveWindowContext | null>(
-    null,
-  );
+  const [activeWindow, setActiveWindow] = useState<ActiveWindowContext | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -93,14 +123,20 @@ export function LineupOnboardingPage() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(
-        BUFFER_STORAGE_KEY,
-        String(concertBufferMinutes),
-      );
+      window.localStorage.setItem(BUFFER_STORAGE_KEY, String(concertBufferMinutes));
     } catch {
       // Ignore
     }
   }, [concertBufferMinutes]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSettingsOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [settingsOpen]);
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
@@ -123,8 +159,7 @@ export function LineupOnboardingPage() {
   );
 
   const groupedByHour = useMemo(() => {
-    const groups: Array<{ hourKey: number; label: string; sets: ArtistSet[] }> =
-      [];
+    const groups: Array<{ hourKey: number; label: string; sets: ArtistSet[] }> = [];
 
     for (const set of filteredLineup) {
       const hourKey = Math.floor(set.startMinutes / 60);
@@ -192,24 +227,70 @@ export function LineupOnboardingPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  return (
-    <div className="min-h-dvh bg-night-bg text-night-ink">
-      {/* Subtle top coastal night illumination */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 h-56 bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.14),transparent_70%)]"
-      />
+  const stepIndex = step === 'select' ? 0 : step === 'schedule' ? 1 : 2;
+  const hasPicks = selectedArtists.length > 0;
 
-      <main className="relative mx-auto w-full max-w-md min-h-dvh px-4">
-        <AnimatePresence mode="wait">
-          {step === 'map' ? (
-            <MapExplorerView
-              key="map-explorer-view"
-              windowContext={activeWindow}
-              groupSize={groupSize}
-              concertBufferMinutes={concertBufferMinutes}
-              onBack={backToSchedule}
+  return (
+    <div className="min-h-dvh text-lane">
+      <RoadWipe trigger={step} />
+
+      {/* Desktop road edges framing the phone-width column */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-y-0 left-[max(2rem,calc(50%-28rem))] hidden w-14 lg:block">
+        <div className="road-spine absolute inset-0 opacity-70" />
+      </div>
+      <div aria-hidden="true" className="pointer-events-none fixed inset-y-0 right-[max(2rem,calc(50%-28rem))] hidden w-14 lg:block">
+        <div className="road-spine absolute inset-0 opacity-70" />
+      </div>
+
+      <main className="relative mx-auto w-full max-w-md min-h-dvh px-4 md:max-w-lg">
+        {/* Persistent brand header */}
+        <header className="pt-[max(1rem,env(safe-area-inset-top))] pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <LogoSticker width={140} />
+
+            <button
+              type="button"
+              id="trip-settings-btn"
+              onClick={() => setSettingsOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
+              className="sticker inline-flex min-h-[44px] shrink-0 items-center gap-1.5 bg-paper px-3 text-[13px] font-bold whitespace-nowrap text-ink transition-transform hover:-rotate-1 active:scale-95 cursor-pointer"
+              style={{ rotate: '2deg' }}
+            >
+              <IconUsers size={16} />
+              <span id="selected-group-size-readout" className="font-mono tabular-nums">
+                {groupSize === 1 ? '1 (doar eu)' : `${groupSize} pers.`}
+              </span>
+              <span aria-hidden="true" className="text-ink/40">·</span>
+              <IconClock size={16} />
+              <span id="selected-buffer-readout" className="font-mono tabular-nums">
+                {concertBufferMinutes} min
+              </span>
+            </button>
+          </div>
+
+          <div className="mt-4">
+            <RoadProgress
+              current={stepIndex}
+              steps={[
+                { id: 'lineup', label: 'Lineup', enabled: true, onSelect: backToSelector },
+                { id: 'program', label: 'Program', enabled: hasPicks, onSelect: openSchedule },
+                { id: 'harta', label: 'Hartă', enabled: true, onSelect: openMapFreely },
+              ]}
             />
+          </div>
+        </header>
+
+        <>
+          {step === 'map' ? (
+            <Suspense key="map-explorer-view" fallback={<MapLoading />}>
+              <MapExplorerView
+                windowContext={activeWindow}
+                groupSize={groupSize}
+                concertBufferMinutes={concertBufferMinutes}
+                onBack={backToSchedule}
+              />
+            </Suspense>
           ) : step === 'schedule' ? (
             <MyScheduleView
               key="schedule-view"
@@ -223,123 +304,44 @@ export function LineupOnboardingPage() {
           ) : (
             <motion.div
               key="selector-view"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={SPRING}
-              className="pb-32"
+              initial={false}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25 }}
+              className="pb-36"
             >
-              {/* 1. Entry Header */}
-              <header className="pt-6 pb-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center rounded-full border border-white/14 bg-[#111726] px-3 py-1 font-mono text-[11px] font-semibold tracking-wider text-blue-300 uppercase">
-                    NIBIRU FESTIVAL • ZIUA 1
-                  </span>
-                  <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-night-secondary">
-                    <Sparkles className="h-3 w-3 text-night-cobalt" />
-                    SetRoute
-                  </span>
-                </div>
-
-                <h1 className="mt-4 text-[26px] font-bold tracking-[-0.03em] text-white leading-[1.15]">
-                  La ce artiști vrei neapărat să ajungi azi?
-                </h1>
-                <p className="mt-2 text-[14px] leading-relaxed text-night-secondary">
-                  Alege-ți favoriții din lineup (16:00 – 03:00), iar SetRoute
-                  îți păstrează concertele intacte și îți găsește experiențe
-                  fără coadă în pauzele dintre ele.
+              {/* Headline */}
+              <section className="pt-3 pb-5">
+                <BubbleText
+                  as="h1"
+                  animate
+                  delay={0.15}
+                  stagger={0.025}
+                  className="text-[40px] leading-[1.02] sm:text-[46px]"
+                >
+                  La ce artiști vrei să ajungi azi?
+                </BubbleText>
+                <p className="mt-3 max-w-[34ch] text-[16px] leading-relaxed text-ink-2">
+                  Lipește-ți favoriții pe drum (16:00 – 03:00). Concertele rămân
+                  intacte, iar noi găsim pauzele fără coadă dintre ele.
                 </p>
+              </section>
 
-                {/* Group Size (1..8) & Concert Buffer (5..30 min) Controls */}
-                <div className="mt-4 rounded-2xl border border-white/10 bg-[#101522] p-3.5 space-y-3.5">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
-                        <Users className="h-3.5 w-3.5 text-sky-400" />
-                        <span>👥 Câți sunteți în grup?</span>
-                      </span>
-                      <span
-                        id="selected-group-size-readout"
-                        className="font-mono text-xs font-semibold text-sky-300 tabular-nums"
-                      >
-                        {groupSize === 1 ? '1 (doar eu)' : `${groupSize} pers.`}
-                      </span>
-                    </div>
-                    <div className="mt-2 grid grid-cols-4 gap-1.5">
-                      {GROUP_SIZE_OPTIONS.map((size) => {
-                        const active = groupSize === size;
-                        return (
-                          <button
-                            key={size}
-                            type="button"
-                            id={`group-size-btn-${size}`}
-                            onClick={() => setGroupSize(size)}
-                            className={cn(
-                              'min-h-[36px] rounded-xl border font-mono text-xs font-semibold tabular-nums transition active:scale-[0.97] cursor-pointer',
-                              active
-                                ? 'border-night-cobalt bg-night-cobalt text-white shadow-[0_0_14px_-4px_rgba(59,130,246,0.7)]'
-                                : 'border-white/10 bg-[#0A0E18] text-night-secondary hover:border-white/25 hover:text-white',
-                            )}
-                          >
-                            {size === 1 ? '1 (eu)' : size}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="border-t border-white/[0.08] pt-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
-                        <Clock className="h-3.5 w-3.5 text-emerald-400" />
-                        <span>⏱️ Cu cât timp înainte la scenă?</span>
-                      </span>
-                      <span
-                        id="selected-buffer-readout"
-                        className="font-mono text-xs font-semibold text-emerald-300 tabular-nums"
-                      >
-                        {concertBufferMinutes} min
-                      </span>
-                    </div>
-                    <div className="mt-2 grid grid-cols-5 gap-1.5">
-                      {BUFFER_OPTIONS.map((buf) => {
-                        const active = concertBufferMinutes === buf;
-                        return (
-                          <button
-                            key={buf}
-                            type="button"
-                            id={`buffer-btn-${buf}`}
-                            onClick={() => setConcertBufferMinutes(buf)}
-                            className={cn(
-                              'min-h-[36px] rounded-xl border font-mono text-xs font-semibold tabular-nums transition active:scale-[0.97] cursor-pointer',
-                              active
-                                ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
-                                : 'border-white/10 bg-[#0A0E18] text-night-secondary hover:border-white/25 hover:text-white',
-                            )}
-                          >
-                            {buf}m
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </header>
-
-              {/* 2. Sticky Stage Filter Tabs */}
-              <div className="sticky top-0 z-20 -mx-4 px-4 py-2.5 bg-[#090D17]/95 backdrop-blur-xl border-y border-white/[0.08]">
+              {/* Stage filter road signs */}
+              <div className="asphalt-band sticky top-0 z-20 -mx-4 px-4 py-3 shadow-[0_10px_18px_-12px_rgb(0_0_0/0.9)]">
                 <div
                   role="tablist"
                   aria-label="Filtrează după scenă"
-                  className="flex items-center gap-2 overflow-x-auto no-scrollbar"
+                  className="no-scrollbar -my-2 flex items-center gap-2.5 overflow-x-auto py-2 pl-1"
                 >
                   {STAGE_FILTERS.map((stage) => {
                     const isActive = activeStage === stage;
                     const selectedOnStage =
                       stage === 'Toate scenele'
                         ? selectedArtists.length
-                        : selectedArtists.filter((a) => a.stage === stage)
-                            .length;
+                        : selectedArtists.filter((a) => a.stage === stage).length;
+                    const signTone =
+                      stage === 'Toate scenele' ? 'paper' : STAGE_BRAND[stage].tone;
 
                     return (
                       <button
@@ -350,20 +352,16 @@ export function LineupOnboardingPage() {
                         id={`stage-filter-${stage.toLowerCase().replace(/\s+/g, '-')}`}
                         onClick={() => setActiveStage(stage)}
                         className={cn(
-                          'inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-all cursor-pointer active:scale-[0.97]',
-                          isActive
-                            ? 'border-night-cobalt bg-night-cobalt text-white shadow-[0_0_18px_-4px_rgba(59,130,246,0.6)]'
-                            : 'border-white/12 bg-[#101522] text-night-secondary hover:border-white/25 hover:text-white',
+                          'road-sign inline-flex min-h-[44px] shrink-0 items-center gap-2 px-3.5 text-[13px] font-extrabold tracking-[0.04em] uppercase transition-transform cursor-pointer active:scale-95',
+                          isActive ? `sign-${signTone} -translate-y-0.5` : 'sign-asphalt opacity-90 hover:opacity-100',
                         )}
                       >
-                        <span>{stage}</span>
+                        <span>{stage === 'Toate scenele' ? 'Toate' : stage}</span>
                         {selectedOnStage > 0 ? (
                           <span
                             className={cn(
-                              'inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-bold tabular-nums',
-                              isActive
-                                ? 'bg-white/25 text-white'
-                                : 'bg-night-cobalt/25 text-blue-300',
+                              'inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 font-mono text-[11px] font-bold tabular-nums',
+                              isActive ? 'bg-ink text-paper' : 'bg-pink text-ink',
                             )}
                           >
                             {selectedOnStage}
@@ -375,81 +373,193 @@ export function LineupOnboardingPage() {
                 </div>
               </div>
 
-              {/* 3. Chronological Timeline List (16:00 – 03:00) */}
-              <section
-                aria-label="Program concerte 16:00 – 03:00"
-                className="mt-5 space-y-6"
-              >
-                {groupedByHour.map((group) => (
-                  <div key={group.hourKey} className="space-y-2.5">
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-mono text-xs font-semibold tracking-wide text-night-secondary tabular-nums">
-                        {group.label}
-                      </span>
-                      <div className="h-px flex-1 bg-white/[0.08]" />
+              {/* Lineup road */}
+              <section aria-label="Program concerte 16:00 – 03:00" className="relative mt-5">
+                <div
+                  aria-hidden="true"
+                  className="road-spine absolute top-0 bottom-0 left-[6px] w-7 rounded-[4px]"
+                />
+                <div className="space-y-6 pl-[58px]">
+                  {groupedByHour.map((group) => (
+                    <div key={group.hourKey} className="space-y-3.5">
+                      <LaneDivider label={group.label} />
+                      <div className="space-y-3.5">
+                        {group.sets.map((artist) => (
+                          <ArtistCard
+                            key={artist.id}
+                            artist={artist}
+                            selected={selectedIdSet.has(artist.id)}
+                            hasConflict={overlappingIds.has(artist.id)}
+                            onToggle={toggleArtist}
+                          />
+                        ))}
+                      </div>
                     </div>
-
-                    <div className="space-y-2.5">
-                      {group.sets.map((artist) => (
-                        <ArtistCard
-                          key={artist.id}
-                          artist={artist}
-                          selected={selectedIdSet.has(artist.id)}
-                          hasConflict={overlappingIds.has(artist.id)}
-                          onToggle={toggleArtist}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </section>
 
-              {/* 4. Sticky Bottom Summary Bar */}
-              <div className="fixed inset-x-0 bottom-0 z-30 pointer-events-none">
-                <div className="mx-auto w-full max-w-md px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
-                  <div className="pointer-events-auto night-glass rounded-2xl border border-white/15 p-3 shadow-[0_-10px_36px_rgba(0,0,0,0.68)]">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0 pl-1">
-                        <p
-                          id="selected-artists-count"
-                          className="text-sm font-semibold text-white tabular-nums truncate"
-                        >
-                          {selectedArtists.length === 0
-                            ? '0 artiști aleși'
-                            : formatArtistCountRo(selectedArtists.length)}
-                        </p>
-                        <p className="font-mono text-[11px] text-night-secondary truncate tabular-nums">
-                          {selectedArtists.length === 0
-                            ? `${groupSize} pers. · buffer ${concertBufferMinutes}m`
-                            : overlappingIds.size > 0
-                              ? 'Include suprapuneri'
-                              : `${groupSize} pers. · -${concertBufferMinutes}m buffer`}
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        id="view-my-schedule-btn"
-                        disabled={selectedArtists.length === 0}
-                        onClick={openSchedule}
-                        className={cn(
-                          'inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-all',
-                          selectedArtists.length > 0
-                            ? 'bg-night-cobalt text-white shadow-[0_0_22px_-4px_rgba(59,130,246,0.7)] hover:bg-blue-500 active:scale-[0.97] cursor-pointer'
-                            : 'bg-white/10 text-night-muted cursor-not-allowed',
-                        )}
+              {/* Bottom dock */}
+              <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30">
+                <div className="mx-auto w-full max-w-md px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] md:max-w-lg">
+                  <div className="asphalt-band pointer-events-auto sticker flex items-center justify-between gap-3 p-2.5 pl-4">
+                    <div className="min-w-0">
+                      <p
+                        id="selected-artists-count"
+                        className="text-[15px] leading-tight font-extrabold text-lane"
                       >
-                        <span>Vezi programul meu</span>
-                        <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
-                      </button>
+                        {selectedArtists.length === 0 ? (
+                          '0 artiști aleși'
+                        ) : (
+                          <>
+                            <FlipNumber value={selectedArtists.length} className="text-pink" />{' '}
+                            {formatArtistCountRo(selectedArtists.length).replace(/^\d+\s*/, '')}
+                          </>
+                        )}
+                      </p>
+                      <p className="font-mono text-[12px] leading-snug font-semibold text-ink-2 tabular-nums">
+                        {selectedArtists.length === 0
+                          ? `${groupSize} pers · buffer ${concertBufferMinutes}m`
+                          : overlappingIds.size > 0
+                            ? 'Include suprapuneri'
+                            : `${groupSize} pers · buffer ${concertBufferMinutes}m`}
+                      </p>
                     </div>
+
+                    <button
+                      type="button"
+                      id="view-my-schedule-btn"
+                      disabled={!hasPicks}
+                      onClick={openSchedule}
+                      className={cn(
+                        'road-sign inline-flex min-h-[50px] shrink-0 items-center justify-center gap-2 px-4 text-[14px] font-extrabold transition-transform',
+                        hasPicks
+                          ? 'sign-green hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer'
+                          : 'sign-asphalt cursor-not-allowed opacity-60',
+                      )}
+                    >
+                      <span>Vezi programul meu</span>
+                      <ArrowRight className="h-5 w-5" strokeWidth={3} />
+                    </button>
                   </div>
                 </div>
               </div>
             </motion.div>
           )}
-        </AnimatePresence>
+        </>
       </main>
+
+      {/* Trip settings bottom sheet */}
+      <AnimatePresence>
+        {settingsOpen ? (
+          <motion.div
+            key="settings-sheet"
+            className="fixed inset-0 z-[60] flex items-end justify-center"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+          >
+            <button
+              type="button"
+              aria-label="Închide setările"
+              className="absolute inset-0 bg-black/60 cursor-default"
+              onClick={() => setSettingsOpen(false)}
+            />
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="trip-settings-title"
+              className="sticker relative w-full max-w-md bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink md:mb-6"
+              initial={motionKit.reduced ? { opacity: 0 } : { y: '100%', rotate: 2 }}
+              animate={motionKit.reduced ? { opacity: 1 } : { y: 0, rotate: 0 }}
+              exit={motionKit.reduced ? { opacity: 0 } : { y: '100%', rotate: 1 }}
+              transition={motionKit.glide}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <h2 id="trip-settings-title" className="font-display text-[28px] leading-none text-ink">
+                  Setările drumului
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(false)}
+                  aria-label="Închide"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-ink text-paper cursor-pointer active:scale-95"
+                >
+                  <X className="h-5 w-5" strokeWidth={3} />
+                </button>
+              </div>
+
+              <div className="mt-5">
+                <p className="flex items-center gap-2 text-[15px] font-extrabold">
+                  <IconUsers size={18} />
+                  Câți sunteți în grup?
+                </p>
+                <div className="mt-2.5 grid grid-cols-4 gap-2">
+                  {GROUP_SIZE_OPTIONS.map((size) => {
+                    const active = groupSize === size;
+                    return (
+                      <button
+                        key={size}
+                        type="button"
+                        id={`group-size-btn-${size}`}
+                        aria-pressed={active}
+                        onClick={() => setGroupSize(size)}
+                        className={cn(
+                          'min-h-[48px] rounded-[12px] font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
+                          active
+                            ? 'bg-pink text-ink ring-[3px] ring-ink'
+                            : 'bg-paper-dim text-ink hover:bg-white ring-[1.5px] ring-ink/25',
+                        )}
+                      >
+                        {size === 1 ? '1 (eu)' : size}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-5">
+                <p className="flex items-center gap-2 text-[15px] font-extrabold">
+                  <IconClock size={18} />
+                  Cu cât timp înainte vrei să fii la scenă?
+                </p>
+                <div className="mt-2.5 grid grid-cols-5 gap-2">
+                  {BUFFER_OPTIONS.map((buf) => {
+                    const active = concertBufferMinutes === buf;
+                    return (
+                      <button
+                        key={buf}
+                        type="button"
+                        id={`buffer-btn-${buf}`}
+                        aria-pressed={active}
+                        onClick={() => setConcertBufferMinutes(buf)}
+                        className={cn(
+                          'min-h-[48px] rounded-[12px] font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
+                          active
+                            ? 'bg-arrow text-ink ring-[3px] ring-ink'
+                            : 'bg-paper-dim text-ink hover:bg-white ring-[1.5px] ring-ink/25',
+                        )}
+                      >
+                        {buf}m
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="road-sign sign-green mt-6 inline-flex min-h-[52px] w-full items-center justify-center gap-2 text-[15px] font-extrabold cursor-pointer active:scale-[0.98]"
+              >
+                Gata, la drum
+                <ArrowRight className="h-5 w-5" strokeWidth={3} />
+              </button>
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
