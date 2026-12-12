@@ -238,7 +238,7 @@ export function EntryQrPage() {
   const play = !reduced;
 
   const normalizedBase = (baseUrl.trim() || defaultBaseUrl).replace(/\/+$/, '');
-  const clientUrl = `${normalizedBase}/app`;
+  const clientUrl = `${normalizedBase}/app?fresh=1`;
   const staffUrl = `${normalizedBase}/staff`;
 
   const handleCopy = async (key: 'app' | 'staff', url: string) => {
@@ -324,8 +324,8 @@ export function EntryQrPage() {
             copied={copiedKey === 'app'}
             onCopy={() => void handleCopy('app', clientUrl)}
             copyLabel="Copiază link-ul Client"
-            href="/app"
-            hrefLabel="Deschide /app direct"
+            href="/app?fresh=1"
+            hrefLabel="Deschide /app (sesiune nouă)"
             play={play}
             delay={T.qrLeft}
           />

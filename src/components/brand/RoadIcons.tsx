@@ -192,6 +192,74 @@ export function IconArrowRoute(p: IconProps) {
   );
 }
 
+export function IconTicket(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4V8Z" />
+      <path d="M10 6v12" strokeDasharray="2.5 2.5" />
+    </Base>
+  );
+}
+
+export function IconSwap(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M4 8h15" />
+      <path d="M15 4l4 4-4 4" />
+      <path d="M20 16H5" />
+      <path d="M9 12l-4 4 4 4" />
+    </Base>
+  );
+}
+
+export function IconLock(p: IconProps) {
+  return (
+    <Base {...p}>
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V7.5a4 4 0 0 1 8 0V11" />
+      <circle cx="12" cy="16" r="1" />
+    </Base>
+  );
+}
+
+export function IconCalendar(p: IconProps) {
+  return (
+    <Base {...p}>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+      <path d="M8 3v4M16 3v4M3.5 10h17" />
+      <path d="M8.5 14.5h3M14.5 14.5h1" />
+    </Base>
+  );
+}
+
+export function IconRefresh(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M20 11a8 8 0 0 0-14.3-4.9L4 8" />
+      <path d="M4 4v4h4" />
+      <path d="M4 13a8 8 0 0 0 14.3 4.9L20 16" />
+      <path d="M20 20v-4h-4" />
+    </Base>
+  );
+}
+
+export function IconBell(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M6 10a6 6 0 0 1 12 0c0 4 1.8 5.5 2.5 6.5H3.5C4.2 15.5 6 14 6 10Z" />
+      <path d="M9.5 19.5a2.5 2.5 0 0 0 5 0" />
+    </Base>
+  );
+}
+
+export function IconCheck(p: IconProps) {
+  return (
+    <Base {...p} strokeWidth={2.6}>
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </Base>
+  );
+}
+
 export const CATEGORY_ICON: Record<VenueCategory, (p: IconProps) => React.JSX.Element> = {
   food: IconBurger,
   entertainment: IconWheel,

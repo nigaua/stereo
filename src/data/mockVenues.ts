@@ -9,7 +9,12 @@ export type VenueCategory =
 
 export type VenueCategoryFilter = 'all' | VenueCategory;
 
-export type VenueServiceMode = 'PARALLEL_STATIONS' | 'BATCH_SESSION';
+export type VenueServiceMode =
+  | 'PARALLEL_STATIONS'
+  | 'BATCH_SESSION'
+  | 'TIME_SLOTS';
+
+export type FestivalZoneId = 'ENTRY_QR' | FestivalStage;
 
 export interface MapCoordinate {
   /** Normalized 0..100 west-to-east festival coordinate */
@@ -19,11 +24,32 @@ export interface MapCoordinate {
 }
 
 export interface MapAnchorPoint {
-  id: 'ENTRY_QR' | FestivalStage;
+  id: FestivalZoneId;
   label: string;
   shortLabel: string;
   coords: MapCoordinate;
   heightPx: number;
+}
+
+export interface VenueTimeSlot {
+  id: string;
+  venueId: string;
+  startHHMM: string;
+  endHHMM: string;
+  cutoffHHMM: string;
+  /** Chronological festival minutes (16:00 = 960 .. 03:00 = 1620) */
+  startMinutes: number;
+  endMinutes: number;
+  /** Check-in cutoff = startMinutes - 3 */
+  cutoffMinutes: number;
+  capacity: number;
+  durationMinutes: number;
+}
+
+export interface VenueKpis {
+  verifiedAttendance: number;
+  standbySwapRecovered: number;
+  duplicateScansBlocked: number;
 }
 
 export interface LiveVenue {
@@ -50,6 +76,11 @@ export interface LiveVenue {
   batchCapacity: number;
   availableSpotsNow: number;
 
+  /** TIME_SLOTS: max group capacity per slot (never split groups) & default slot duration */
+  slotCapacity: number;
+  slotDurationMinutes: number;
+  slots: VenueTimeSlot[];
+
   /** Live queues in people */
   physicalQueue: number;
   virtualQueue: number;
@@ -58,6 +89,9 @@ export interface LiveVenue {
   serviceMinutes: number;
   /** Extra dwell time spent after service (eating / chill; 0 for toilets/takeaway) */
   dwellMinutes: number;
+
+  /** Live verified operational KPIs for this venue */
+  kpis: VenueKpis;
 
   updatedAtMs: number;
 }
@@ -69,16 +103,143 @@ export interface VenuePatchPayload {
   groupOrderTogether?: boolean;
   batchCapacity?: number;
   availableSpotsNow?: number;
+  slotCapacity?: number;
+  slotDurationMinutes?: number;
   physicalQueue?: number;
   virtualQueue?: number;
   serviceMinutes?: number;
   dwellMinutes?: number;
 }
 
+export interface ActiveRouteStop {
+  venueId: string;
+  venueName: string;
+  status: 'EN_ROUTE' | 'CHECKED_IN';
+  verifiedCount: number | null;
+  checkedInAtMs: number | null;
+}
+
+export interface ActiveRoute {
+  id: string;
+  passCode: string;
+  clientId: string;
+  groupSize: number;
+  originId: FestivalZoneId;
+  nextStage: FestivalStage | null;
+  usableBudgetMinutes: number | null;
+  windowId: string | null;
+  windowStartHHMM: string | null;
+  targetArrivalHHMM: string | null;
+  stops: ActiveRouteStop[];
+  status: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | 'REPLACED';
+  replacedByPassCode: string | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type SlotBookingSource =
+  | 'DIRECT'
+  | 'WALK_IN'
+  | 'STANDBY_DIRECT'
+  | 'STANDBY_SWAP'
+  | 'SWAP_FLEX_MOVED';
+
+export interface SlotBooking {
+  id: string;
+  passCode: string;
+  venueId: string;
+  venueName: string;
+  slotId: string;
+  startHHMM: string;
+  endHHMM: string;
+  cutoffHHMM: string;
+  startMinutes: number;
+  endMinutes: number;
+  cutoffMinutes: number;
+  /** Null only for staff-logged WALK_IN bookings */
+  clientId: string | null;
+  groupSize: number;
+  source: SlotBookingSource;
+  currentZone: FestivalZoneId;
+  availableFromMinutes: number;
+  nextStage: FestivalStage | null;
+  targetStageArrivalMinutes: number | null;
+  openToEarlier: boolean;
+  status: 'ACTIVE' | 'CHECKED_IN' | 'CANCELLED' | 'REPLACED';
+  verifiedCount: number | null;
+  checkedInAtMs: number | null;
+  replacedByPassCode: string | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface SlotStandbyRequest {
+  id: string;
+  venueId: string;
+  venueName: string;
+  clientId: string;
+  groupSize: number;
+  originZone: FestivalZoneId;
+  availableFromMinutes: number;
+  nextStage: FestivalStage | null;
+  targetStageArrivalMinutes: number | null;
+  compatibleSlotIds: string[];
+  status: 'WAITING' | 'OFFERED' | 'FULFILLED' | 'CANCELLED';
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type SwapOfferKind = 'DIRECT_STANDBY' | 'ONE_HOP_SWAP';
+
+export interface SwapOffer {
+  id: string;
+  kind: SwapOfferKind;
+  venueId: string;
+  venueName: string;
+  openSlotId: string;
+  openSlotStartHHMM: string;
+  openSlotEndHHMM: string;
+  laterSlotId: string | null;
+  laterSlotStartHHMM: string | null;
+  laterSlotEndHHMM: string | null;
+  flexBookingId: string | null;
+  flexClientId: string | null;
+  flexOldPassCode: string | null;
+  flexGroupSize: number | null;
+  flexAccepted: boolean;
+  standbyRequestId: string;
+  standbyClientId: string;
+  standbyGroupSize: number;
+  standbyNextStage: FestivalStage | null;
+  standbyReserveMinutes: number | null;
+  standbyAccepted: boolean;
+  status: 'PENDING' | 'COMMITTED' | 'DECLINED' | 'WITHDRAWN';
+  reasonRo: string | null;
+  committedFlexPassCode: string | null;
+  committedStandbyPassCode: string | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
 export interface LiveVenuesSnapshot {
   version: number;
   serverNowMs: number;
+  festivalClockMinutes: number;
   venues: LiveVenue[];
+  /** Slot IDs currently occupied by an active/checked-in booking or held for a direct offer */
+  occupiedSlotIds: string[];
+  /** Slot IDs currently holding a booking protected in a PENDING swap offer */
+  lockedSwapSlotIds: string[];
+  /** Strictly scoped to the requesting clientId when scope === 'client' */
+  myRoutes: ActiveRoute[];
+  mySlotBookings: SlotBooking[];
+  myStandbyRequests: SlotStandbyRequest[];
+  myOffers: SwapOffer[];
+  /** Populated ONLY when requested with role=staff */
+  staffRoutes?: ActiveRoute[];
+  staffSlotBookings?: SlotBooking[];
+  staffStandbyRequests?: SlotStandbyRequest[];
+  staffSwapOffers?: SwapOffer[];
 }
 
 export const CATEGORY_ORDER: readonly VenueCategory[] = [
@@ -204,9 +365,81 @@ export const ALL_STAGE_ANCHORS: MapAnchorPoint[] = [
   STAGE_ANCHORS['Pulse Stage'],
 ];
 
+export const FESTIVAL_ZONE_OPTIONS: MapAnchorPoint[] = [
+  ENTRY_QR_ANCHOR,
+  STAGE_ANCHORS['Main Stage'],
+  STAGE_ANCHORS['Side Stage'],
+  STAGE_ANCHORS['Pulse Stage'],
+];
+
+/** Default festival reference clock = 16:00 (gates open). Never compare against system wall clock! */
+export const DEFAULT_FESTIVAL_CLOCK_MINUTES = 960;
+
+export function getZoneAnchor(zoneId: FestivalZoneId): MapAnchorPoint {
+  if (zoneId === 'ENTRY_QR') return ENTRY_QR_ANCHOR;
+  return STAGE_ANCHORS[zoneId] ?? ENTRY_QR_ANCHOR;
+}
+
+export function isValidFestivalZone(value: unknown): value is FestivalZoneId {
+  return (
+    value === 'ENTRY_QR' ||
+    value === 'Main Stage' ||
+    value === 'Side Stage' ||
+    value === 'Pulse Stage'
+  );
+}
+
+/** Deterministic festival walking duration in minutes (2 to 11 min between distinct points). */
+export function getWalkMinutesBetweenCoords(
+  from: MapCoordinate,
+  to: MapCoordinate,
+): number {
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  if (distance < 0.5) return 0;
+  const rawMinutes = Math.round(distance / 9);
+  return Math.max(2, Math.min(11, rawMinutes));
+}
+
+/** Formats chronological festival minutes (960..1620) as HH:MM (e.g. 1160 -> "19:20", 1470 -> "00:30"). */
+export function formatFestivalMinutes(festivalMinutes: number): string {
+  const normalized = ((Math.round(festivalMinutes) % 1440) + 1440) % 1440;
+  const h = Math.floor(normalized / 60);
+  const m = normalized % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/**
+ * Parses a festival "HH:MM" string into chronological festival minutes (16:00 = 960 .. 03:00 = 1620).
+ * Hours 00..05 are treated as after midnight (+24h) so chronological comparisons never break at midnight.
+ */
+export function parseFestivalHHMMToMinutes(raw: string): number | null {
+  const trimmed = raw.trim();
+  const match = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+    return null;
+  }
+  const adjustedHour = h < 6 ? h + 24 : h;
+  const total = adjustedHour * 60 + m;
+  if (total < 960 || total > 1620) {
+    return null;
+  }
+  return total;
+}
+
 const BASE_VENUE_SEEDS: Omit<
   LiveVenue,
-  'groupOrderTogether' | 'isLive' | 'physicalQueue' | 'virtualQueue' | 'updatedAtMs'
+  | 'groupOrderTogether'
+  | 'isLive'
+  | 'physicalQueue'
+  | 'virtualQueue'
+  | 'slotCapacity'
+  | 'slotDurationMinutes'
+  | 'slots'
+  | 'kpis'
+  | 'updatedAtMs'
 >[] = [
   // Food & Restaurante (3)
   {
@@ -440,7 +673,7 @@ const BASE_VENUE_SEEDS: Omit<
   },
 ];
 
-/** Creates a strict Cold Start catalog where every venue begins offline (isLive: false). */
+/** Creates a strict Cold Start catalog where every venue begins offline (isLive: false) with 0 slots and 0 KPIs. */
 export function createColdStartVenues(nowMs = Date.now()): LiveVenue[] {
   return BASE_VENUE_SEEDS.map((seed) => ({
     ...seed,
@@ -449,8 +682,16 @@ export function createColdStartVenues(nowMs = Date.now()): LiveVenue[] {
       seed.category === 'drinks' ||
       seed.category === 'merch',
     isLive: false,
+    slotCapacity: seed.batchCapacity,
+    slotDurationMinutes: Math.max(5, seed.serviceMinutes),
+    slots: [],
     physicalQueue: 0,
     virtualQueue: 0,
+    kpis: {
+      verifiedAttendance: 0,
+      standbySwapRecovered: 0,
+      duplicateScansBlocked: 0,
+    },
     updatedAtMs: nowMs,
   }));
 }

@@ -13,10 +13,23 @@ import {
   getHourBucketLabel,
   type FreeWindow,
 } from '@/lib/schedule';
+import {
+  initOrRestoreClientSession,
+  loadSessionNumber,
+  loadSessionSelectedArtistIds,
+  saveSessionNumber,
+  saveSessionSelectedArtistIds,
+} from '@/lib/clientSession';
+import { useLiveVenues } from '@/hooks/useLiveVenues';
 import type { ActiveWindowContext } from '@/utils/routeCalculator';
 import { ArtistCard } from '@/components/ArtistCard';
 import { MyScheduleView } from '@/components/MyScheduleView';
 import {
+  ClientPassesAndAlerts,
+  MyPassesButton,
+} from '@/components/ClientPassesAndAlerts';
+import {
+  BrandLogo,
   BubbleText,
   FlipNumber,
   LaneDivider,
@@ -25,7 +38,6 @@ import {
   RoadWipe,
 } from '@/components/brand/Brand';
 import { IconClock, IconUsers } from '@/components/brand/RoadIcons';
-import { BrandLogo } from '@/components/brand/Brand';
 import { STAGE_BRAND } from '@/design/brand';
 import { useBrandMotion } from '@/design/motion';
 import { cn } from '@/lib/cn';
@@ -34,43 +46,9 @@ const MapExplorerView = lazy(() =>
   import('@/pages/MapExplorerView').then((m) => ({ default: m.MapExplorerView })),
 );
 
-const STORAGE_KEY = 'setroute_nibiru_selected_artists_v1';
-const GROUP_SIZE_STORAGE_KEY = 'setroute_nibiru_group_size_v1';
-const BUFFER_STORAGE_KEY = 'setroute_nibiru_buffer_min_v1';
-
+const VALID_ARTIST_IDS = new Set(MOCK_LINEUP.map((a) => a.id));
 const GROUP_SIZE_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 const BUFFER_OPTIONS = [5, 10, 15, 20, 30] as const;
-
-function loadInitialSelectedIds(): string[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const validIds = new Set(MOCK_LINEUP.map((a) => a.id));
-    return parsed.filter(
-      (id): id is string => typeof id === 'string' && validIds.has(id),
-    );
-  } catch {
-    return [];
-  }
-}
-
-function loadNumberPref(key: string, fallback: number, min: number, max: number): number {
-  if (typeof window === 'undefined') return fallback;
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = Number(raw);
-    if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
-      return Math.round(parsed);
-    }
-  } catch {
-    // Ignore storage read error
-  }
-  return fallback;
-}
 
 function MapLoading() {
   return (
@@ -93,40 +71,46 @@ function MapLoading() {
 
 export function LineupOnboardingPage() {
   const motionKit = useBrandMotion();
-  const [selectedIds, setSelectedIds] = useState<string[]>(loadInitialSelectedIds);
+
+  // Strictly isolated per-tab sessionStorage clientId (?fresh=1 mints fresh id & strips query param)
+  const [session] = useState(initOrRestoreClientSession);
+  const clientId = session.clientId;
+
+  const {
+    venues,
+    myRoutes,
+    mySlotBookings,
+    myStandbyRequests,
+    myOffers,
+    lockedSwapSlotIds,
+  } = useLiveVenues({ role: 'client', clientId });
+
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    session.isFreshScan ? [] : loadSessionSelectedArtistIds(VALID_ARTIST_IDS),
+  );
   const [groupSize, setGroupSize] = useState<number>(() =>
-    loadNumberPref(GROUP_SIZE_STORAGE_KEY, 2, 1, 8),
+    session.isFreshScan ? 2 : loadSessionNumber('groupSize', 2, 1, 8),
   );
   const [concertBufferMinutes, setConcertBufferMinutes] = useState<number>(() =>
-    loadNumberPref(BUFFER_STORAGE_KEY, 15, 5, 30),
+    session.isFreshScan ? 15 : loadSessionNumber('bufferMin', 15, 5, 30),
   );
   const [activeStage, setActiveStage] = useState<StageFilter>('Toate scenele');
   const [step, setStep] = useState<'select' | 'schedule' | 'map'>('select');
   const [activeWindow, setActiveWindow] = useState<ActiveWindowContext | null>(null);
+  const [focusedMapVenueId, setFocusedMapVenueId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [passesDrawerOpen, setPassesDrawerOpen] = useState(false);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(selectedIds));
-    } catch {
-      // Ignore storage quota errors
-    }
+    saveSessionSelectedArtistIds(selectedIds);
   }, [selectedIds]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(GROUP_SIZE_STORAGE_KEY, String(groupSize));
-    } catch {
-      // Ignore
-    }
+    saveSessionNumber('groupSize', groupSize);
   }, [groupSize]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(BUFFER_STORAGE_KEY, String(concertBufferMinutes));
-    } catch {
-      // Ignore
-    }
+    saveSessionNumber('bufferMin', concertBufferMinutes);
   }, [concertBufferMinutes]);
 
   useEffect(() => {
@@ -178,6 +162,19 @@ export function LineupOnboardingPage() {
     return groups;
   }, [filteredLineup]);
 
+  const totalPassCount = useMemo(
+    () =>
+      myRoutes.filter((r) => r.status === 'ACTIVE').length +
+      mySlotBookings.filter((b) => b.status === 'ACTIVE' || b.status === 'CHECKED_IN').length +
+      myStandbyRequests.filter((s) => s.status === 'WAITING' || s.status === 'OFFERED').length,
+    [myRoutes, mySlotBookings, myStandbyRequests],
+  );
+
+  const hasPendingOffer = useMemo(
+    () => myOffers.some((o) => o.status === 'PENDING'),
+    [myOffers],
+  );
+
   const toggleArtist = (id: string) => {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
@@ -196,11 +193,14 @@ export function LineupOnboardingPage() {
   };
 
   const openMapFromWindow = (win: FreeWindow) => {
+    setFocusedMapVenueId(null);
     setActiveWindow({
       id: win.id,
       startHHMM: win.startHHMM,
       endHHMM: win.endHHMM,
       targetArrivalHHMM: win.targetArrivalHHMM,
+      startMinutes: win.startMinutes,
+      targetArrivalMinutes: win.endMinutes - win.bufferMinutes,
       rawGapMinutes: win.rawGapMinutes,
       usableBudgetMinutes: win.usableBudgetMinutes,
       bufferMinutes: win.bufferMinutes,
@@ -217,13 +217,20 @@ export function LineupOnboardingPage() {
   };
 
   const openMapFreely = () => {
+    setFocusedMapVenueId(null);
     setActiveWindow(null);
     setStep('map');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const focusVenueOnMap = (venueId: string) => {
+    setFocusedMapVenueId(venueId);
+    setStep('map');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const backToSchedule = () => {
-    setStep('schedule');
+    setStep(selectedArtists.length > 0 ? 'schedule' : 'select');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -245,27 +252,35 @@ export function LineupOnboardingPage() {
       <main className="relative mx-auto w-full max-w-md min-h-dvh overflow-x-clip px-4 md:max-w-lg">
         {/* Persistent brand header */}
         <header className="pt-[max(1rem,env(safe-area-inset-top))] pb-3">
-          <div className="flex items-center justify-between gap-2 sm:gap-3">
-            <LogoSticker width={140} className="h-auto w-[114px] sm:w-[140px]" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <LogoSticker width={132} className="h-auto w-[104px] sm:w-[132px]" />
 
-            <button
-              type="button"
-              id="trip-settings-btn"
-              onClick={() => setSettingsOpen(true)}
-              aria-haspopup="dialog"
-              aria-expanded={settingsOpen}
-              className="sticker inline-flex min-h-[44px] shrink-0 items-center gap-1 bg-paper px-2.5 text-[12px] font-bold whitespace-nowrap text-ink transition-transform active:scale-95 cursor-pointer sm:gap-1.5 sm:px-3 sm:text-[13px] sm:rotate-[2deg] sm:hover:-rotate-1"
-            >
-              <IconUsers size={15} />
-              <span id="selected-group-size-readout" className="font-mono tabular-nums">
-                {groupSize === 1 ? '1 (eu)' : `${groupSize} pers.`}
-              </span>
-              <span aria-hidden="true" className="text-ink/40">·</span>
-              <IconClock size={15} />
-              <span id="selected-buffer-readout" className="font-mono tabular-nums">
-                {concertBufferMinutes} min
-              </span>
-            </button>
+            <div className="flex items-center gap-2">
+              <MyPassesButton
+                totalCount={totalPassCount}
+                hasPendingOffer={hasPendingOffer}
+                onClick={() => setPassesDrawerOpen(true)}
+              />
+
+              <button
+                type="button"
+                id="trip-settings-btn"
+                onClick={() => setSettingsOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={settingsOpen}
+                className="sticker inline-flex min-h-[44px] shrink-0 items-center gap-1 bg-paper px-2.5 text-[12px] font-bold whitespace-nowrap text-ink transition-transform active:scale-95 cursor-pointer sm:gap-1.5 sm:px-3 sm:text-[13px] sm:rotate-[2deg] sm:hover:-rotate-1"
+              >
+                <IconUsers size={15} />
+                <span id="selected-group-size-readout" className="font-mono tabular-nums">
+                  {groupSize === 1 ? '1 (eu)' : `${groupSize} pers.`}
+                </span>
+                <span aria-hidden="true" className="text-ink/40">·</span>
+                <IconClock size={15} />
+                <span id="selected-buffer-readout" className="font-mono tabular-nums">
+                  {concertBufferMinutes}m
+                </span>
+              </button>
+            </div>
           </div>
 
           <div className="mt-4">
@@ -280,13 +295,32 @@ export function LineupOnboardingPage() {
           </div>
         </header>
 
+        {/* Global real-time targeted alerts (Smart Reroute + Smart Swap) & Biletele Mele drawer */}
+        <ClientPassesAndAlerts
+          clientId={clientId}
+          venues={venues}
+          myRoutes={myRoutes}
+          mySlotBookings={mySlotBookings}
+          myStandbyRequests={myStandbyRequests}
+          myOffers={myOffers}
+          lockedSwapSlotIds={lockedSwapSlotIds}
+          drawerOpen={passesDrawerOpen}
+          onOpenDrawer={() => setPassesDrawerOpen(true)}
+          onCloseDrawer={() => setPassesDrawerOpen(false)}
+          onFocusVenueOnMap={focusVenueOnMap}
+        />
+
         <>
           {step === 'map' ? (
             <Suspense key="map-explorer-view" fallback={<MapLoading />}>
               <MapExplorerView
+                clientId={clientId}
                 windowContext={activeWindow}
+                selectedArtists={selectedArtists}
                 groupSize={groupSize}
                 concertBufferMinutes={concertBufferMinutes}
+                initialFocusVenueId={focusedMapVenueId}
+                onOpenMyPasses={() => setPassesDrawerOpen(true)}
                 onBack={backToSchedule}
               />
             </Suspense>

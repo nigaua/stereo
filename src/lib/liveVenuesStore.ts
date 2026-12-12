@@ -1,5 +1,6 @@
 import {
   createColdStartVenues,
+  DEFAULT_FESTIVAL_CLOCK_MINUTES,
   type LiveVenue,
   type LiveVenuesSnapshot,
   type VenuePatchPayload,
@@ -33,13 +34,22 @@ export function applyVenuePatch(
     patch.availableSpotsNow !== undefined
       ? clampInt(patch.availableSpotsNow, prev.availableSpotsNow, 0, nextCapacity)
       : Math.min(prev.availableSpotsNow, nextCapacity);
+  const nextSlotCapacity =
+    patch.slotCapacity !== undefined
+      ? clampInt(patch.slotCapacity, prev.slotCapacity, 1, 60)
+      : prev.slotCapacity;
+  const nextSlotDuration =
+    patch.slotDurationMinutes !== undefined
+      ? clampInt(patch.slotDurationMinutes, prev.slotDurationMinutes, 5, 90)
+      : prev.slotDurationMinutes;
 
   return {
     ...prev,
     isLive: patch.isLive !== undefined ? Boolean(patch.isLive) : prev.isLive,
     serviceMode:
       patch.serviceMode === 'PARALLEL_STATIONS' ||
-      patch.serviceMode === 'BATCH_SESSION'
+      patch.serviceMode === 'BATCH_SESSION' ||
+      patch.serviceMode === 'TIME_SLOTS'
         ? patch.serviceMode
         : prev.serviceMode,
     activeStations:
@@ -52,6 +62,8 @@ export function applyVenuePatch(
         : prev.groupOrderTogether,
     batchCapacity: nextCapacity,
     availableSpotsNow: nextAvailable,
+    slotCapacity: nextSlotCapacity,
+    slotDurationMinutes: nextSlotDuration,
     physicalQueue:
       patch.physicalQueue !== undefined
         ? clampInt(patch.physicalQueue, prev.physicalQueue, 0, 500)
@@ -105,7 +117,14 @@ export function createColdStartSnapshot(
   return {
     version,
     serverNowMs: nowMs,
+    festivalClockMinutes: DEFAULT_FESTIVAL_CLOCK_MINUTES,
     venues: createColdStartVenues(nowMs),
+    occupiedSlotIds: [],
+    lockedSwapSlotIds: [],
+    myRoutes: [],
+    mySlotBookings: [],
+    myStandbyRequests: [],
+    myOffers: [],
   };
 }
 
@@ -146,6 +165,14 @@ export function buildOrderedVenuesFromHash(
       widthPx: seed.widthPx,
       depthPx: seed.depthPx,
       heightPx: seed.heightPx,
+      slots: Array.isArray(parsed.slots) ? parsed.slots : seed.slots,
+      kpis: parsed.kpis
+        ? {
+            verifiedAttendance: Number(parsed.kpis.verifiedAttendance) || 0,
+            standbySwapRecovered: Number(parsed.kpis.standbySwapRecovered) || 0,
+            duplicateScansBlocked: Number(parsed.kpis.duplicateScansBlocked) || 0,
+          }
+        : seed.kpis,
     };
   });
 }
