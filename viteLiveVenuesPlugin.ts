@@ -224,6 +224,10 @@ export function createLiveVenuesMiddleware(): {
               patch.activeStations !== undefined
                 ? clampInt(patch.activeStations, prev.activeStations, 1, 40)
                 : prev.activeStations,
+            groupOrderTogether:
+              patch.groupOrderTogether !== undefined
+                ? Boolean(patch.groupOrderTogether)
+                : prev.groupOrderTogether,
             batchCapacity: nextCapacity,
             availableSpotsNow: nextAvailable,
             physicalQueue:

@@ -43,6 +43,8 @@ export interface LiveVenue {
 
   /** PARALLEL_STATIONS: simultaneous open stations / cabins (S >= 1) */
   activeStations: number;
+  /** PARALLEL_STATIONS: true = group places 1 shared counter order (food/drinks/merch); false = each person needs a cabin/station (toilet/entertainment) */
+  groupOrderTogether: boolean;
 
   /** BATCH_SESSION: fixed capacity per turn (C >= 1) & open spots in next turn (0..C) */
   batchCapacity: number;
@@ -64,6 +66,7 @@ export interface VenuePatchPayload {
   isLive?: boolean;
   serviceMode?: VenueServiceMode;
   activeStations?: number;
+  groupOrderTogether?: boolean;
   batchCapacity?: number;
   availableSpotsNow?: number;
   physicalQueue?: number;
@@ -201,7 +204,10 @@ export const ALL_STAGE_ANCHORS: MapAnchorPoint[] = [
   STAGE_ANCHORS['Pulse Stage'],
 ];
 
-const BASE_VENUE_SEEDS: Omit<LiveVenue, 'isLive' | 'physicalQueue' | 'virtualQueue' | 'updatedAtMs'>[] = [
+const BASE_VENUE_SEEDS: Omit<
+  LiveVenue,
+  'groupOrderTogether' | 'isLive' | 'physicalQueue' | 'virtualQueue' | 'updatedAtMs'
+>[] = [
   // Food & Restaurante (3)
   {
     id: 'smash-burger-lab',
@@ -438,6 +444,10 @@ const BASE_VENUE_SEEDS: Omit<LiveVenue, 'isLive' | 'physicalQueue' | 'virtualQue
 export function createColdStartVenues(nowMs = Date.now()): LiveVenue[] {
   return BASE_VENUE_SEEDS.map((seed) => ({
     ...seed,
+    groupOrderTogether:
+      seed.category === 'food' ||
+      seed.category === 'drinks' ||
+      seed.category === 'merch',
     isLive: false,
     physicalQueue: 0,
     virtualQueue: 0,

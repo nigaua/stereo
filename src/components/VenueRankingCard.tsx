@@ -38,17 +38,23 @@ export function VenueRankingCard({
   } = option;
 
   const cat = CATEGORY_META[venue.category];
-  const queueAndService = timing.queueWaitMinutes + timing.groupServiceMinutes;
   const safeTotal = Math.max(1, legAndOnwardTotal);
   const walkPct = Math.max(8, Math.round((walkToVenueMinutes / safeTotal) * 100));
-  const queuePct = Math.max(10, Math.round((queueAndService / safeTotal) * 100));
+  const queuePct =
+    timing.queueWaitMinutes > 0
+      ? Math.max(8, Math.round((timing.queueWaitMinutes / safeTotal) * 100))
+      : 0;
+  const servicePct = Math.max(
+    8,
+    Math.round((timing.groupServiceMinutes / safeTotal) * 100),
+  );
   const dwellPct =
     timing.dwellMinutes > 0
       ? Math.max(8, Math.round((timing.dwellMinutes / safeTotal) * 100))
       : 0;
   const onwardPct =
     windowContext && walkToConcertMinutes > 0
-      ? Math.max(8, 100 - walkPct - queuePct - dwellPct)
+      ? Math.max(8, 100 - walkPct - queuePct - servicePct - dwellPct)
       : 0;
 
   return (
@@ -111,7 +117,7 @@ export function VenueRankingCard({
           </h3>
           <p className="mt-0.5 text-xs text-night-secondary truncate">
             {venue.serviceMode === 'PARALLEL_STATIONS'
-              ? `${venue.activeStations} ${venue.activeStations === 1 ? 'stație' : 'stații/cabine'} • ${timing.totalQueuePeople} la coadă`
+              ? `${venue.activeStations} ${venue.activeStations === 1 ? 'stație' : 'stații/cabine'} • ${timing.totalQueuePeople} la coadă${venue.groupOrderTogether ? ' • comandă comună' : ''}`
               : `Ture de ${venue.batchCapacity} locuri (${venue.availableSpotsNow} libere) • ${timing.totalQueuePeople} la coadă`}
           </p>
         </div>
@@ -150,9 +156,15 @@ export function VenueRankingCard({
           className="flex h-2 w-full overflow-hidden rounded-full bg-white/[0.06] gap-0.5"
         >
           <div style={{ width: `${walkPct}%` }} className="h-full bg-sky-400" />
+          {queuePct > 0 ? (
+            <div
+              style={{ width: `${queuePct}%` }}
+              className="h-full bg-amber-400"
+            />
+          ) : null}
           <div
-            style={{ width: `${queuePct}%` }}
-            className="h-full bg-amber-400"
+            style={{ width: `${servicePct}%` }}
+            className="h-full bg-blue-500"
           />
           {dwellPct > 0 ? (
             <div
@@ -168,13 +180,19 @@ export function VenueRankingCard({
           ) : null}
         </div>
 
-        {/* Exact Transparent Breakdown Pills */}
+        {/* Distinct Transparent Breakdown Pills */}
         <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
           <span className="inline-flex items-center rounded-lg border border-sky-400/20 bg-sky-500/10 px-2 py-0.5 text-sky-200">
             🚶 Mers: {walkToVenueMinutes}m
           </span>
           <span className="inline-flex items-center rounded-lg border border-amber-400/20 bg-amber-500/10 px-2 py-0.5 text-amber-200">
-            ⏳ Coadă + Servire ({groupSize} pers): {queueAndService}m
+            ⏳ Coadă: {timing.queueWaitMinutes}m
+          </span>
+          <span className="inline-flex items-center rounded-lg border border-blue-400/25 bg-blue-500/12 px-2 py-0.5 text-blue-200">
+            ⚡ Comandă/Intrare: {timing.groupServiceMinutes}m
+            {!venue.groupOrderTogether && groupSize > 1
+              ? ` (${groupSize} pers)`
+              : ''}
           </span>
           {timing.dwellMinutes > 0 ? (
             <span className="inline-flex items-center rounded-lg border border-cyan-400/20 bg-cyan-500/10 px-2 py-0.5 text-cyan-200">

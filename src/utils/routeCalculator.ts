@@ -104,8 +104,14 @@ export function getStageWalkMinutes(
 
 /**
  * Group-aware exact venue service timing formula supporting both:
- * 1) PARALLEL_STATIONS (Food, Bar, Toalete, Merch):
- *    T_venue = ceil((Q_phys + Q_app) / S) * T_serv + ceil(G / S) * T_serv + T_dwell
+ * 1) PARALLEL_STATIONS:
+ *    - Free-station queue wait: floor((Q_phys + Q_app) / S) * T_serv (0 min whenever Q < S!)
+ *    - Counter Group Order (groupOrderTogether = true, default for food/drinks/merch):
+ *      groupService = T_serv (group orders together at first available counter)
+ *    - Individual-Turn Cabin/Station (groupOrderTogether = false, default for toilet/entertainment):
+ *      totalQueueAndService = ceil((Q + G) / S) * T_serv
+ *      groupService = totalQueueAndService - queueWait
+ *    - venueStay = queueWait + groupService + T_dwell
  * 2) BATCH_SESSION (Video Booth, Giant Wheel, VR):
  *    Calculates exact batches waited until G spots open (respecting availableSpotsNow L),
  *    plus ceil(G / C) * T_turn + T_dwell.
@@ -115,6 +121,7 @@ export function computeVenueTiming(
     LiveVenue,
     | 'serviceMode'
     | 'activeStations'
+    | 'groupOrderTogether'
     | 'batchCapacity'
     | 'availableSpotsNow'
     | 'physicalQueue'
@@ -134,8 +141,20 @@ export function computeVenueTiming(
 
   if (venue.serviceMode === 'PARALLEL_STATIONS') {
     const S = Math.max(1, Math.round(venue.activeStations));
-    const queueWaitMinutes = Math.ceil(totalQueuePeople / S) * serviceMin;
-    const groupServiceMinutes = Math.ceil(G / S) * serviceMin;
+    const queueWaitMinutes = Math.floor(totalQueuePeople / S) * serviceMin;
+
+    let groupServiceMinutes: number;
+    if (venue.groupOrderTogether) {
+      groupServiceMinutes = serviceMin;
+    } else {
+      const totalQueueAndService =
+        Math.ceil((totalQueuePeople + G) / S) * serviceMin;
+      groupServiceMinutes = Math.max(
+        serviceMin,
+        totalQueueAndService - queueWaitMinutes,
+      );
+    }
+
     const venueStayMinutes = queueWaitMinutes + groupServiceMinutes + dwellMin;
 
     return {

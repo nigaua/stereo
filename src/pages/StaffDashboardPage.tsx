@@ -133,6 +133,7 @@ function StepperRow({
 interface DraftFields {
   serviceMode: VenueServiceMode;
   activeStations: number;
+  groupOrderTogether: boolean;
   batchCapacity: number;
   availableSpotsNow: number;
   physicalQueue: number;
@@ -145,6 +146,7 @@ function toDraft(v: LiveVenue): DraftFields {
   return {
     serviceMode: v.serviceMode,
     activeStations: v.activeStations,
+    groupOrderTogether: v.groupOrderTogether,
     batchCapacity: v.batchCapacity,
     availableSpotsNow: v.availableSpotsNow,
     physicalQueue: v.physicalQueue,
@@ -407,17 +409,44 @@ export function StaffDashboardPage() {
             </div>
 
             {draft.serviceMode === 'PARALLEL_STATIONS' ? (
-              <StepperRow
-                id="input-active-stations"
-                label="Stații / Cabine active simultan (S)"
-                hint="1 = o singură persoană pe rând; 6 = 6 cabine WC sau case deschise în paralel"
-                value={draft.activeStations}
-                min={1}
-                max={40}
-                onChange={(activeStations) =>
-                  applyFieldChange({ activeStations })
-                }
-              />
+              <div className="space-y-3">
+                <StepperRow
+                  id="input-active-stations"
+                  label="Stații / Cabine active simultan (S)"
+                  hint="1 = o singură persoană pe rând; 6 = 6 cabine WC sau case deschise în paralel"
+                  value={draft.activeStations}
+                  min={1}
+                  max={40}
+                  onChange={(activeStations) =>
+                    applyFieldChange({ activeStations })
+                  }
+                />
+
+                <label
+                  htmlFor="toggle-group-order-together"
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0A0E18] px-3.5 py-3 cursor-pointer"
+                >
+                  <div>
+                    <p className="text-xs font-semibold text-white">
+                      Comandă comună pe grup
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-night-secondary">
+                      {draft.groupOrderTogether
+                        ? 'Activ (Food/Bar/Merch): grupul comandă împreună la prima casă liberă.'
+                        : 'Dezactivat (Toalete/Cabine): fiecare persoană ocupă o cabină/stație proprie.'}
+                    </p>
+                  </div>
+                  <input
+                    id="toggle-group-order-together"
+                    type="checkbox"
+                    checked={draft.groupOrderTogether}
+                    onChange={(e) =>
+                      applyFieldChange({ groupOrderTogether: e.target.checked })
+                    }
+                    className="h-5 w-5 shrink-0 accent-[#3B82F6] cursor-pointer"
+                  />
+                </label>
+              </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <StepperRow
@@ -519,9 +548,12 @@ export function StaffDashboardPage() {
               <div className="rounded-xl border border-white/10 bg-[#080E1A] px-3 py-2.5">
                 <p className="text-night-secondary">1 persoană:</p>
                 <p className="mt-1 font-semibold text-white">
-                  Așteptare {preview1.queueWaitMinutes} min +{' '}
-                  {preview1.groupServiceMinutes + preview1.dwellMinutes} min la
-                  locație ={' '}
+                  ⏳ Coadă {preview1.queueWaitMinutes}m + ⚡ Comandă/Intrare{' '}
+                  {preview1.groupServiceMinutes}m
+                  {preview1.dwellMinutes > 0
+                    ? ` + 🍽️ Stat ${preview1.dwellMinutes}m`
+                    : ''}{' '}
+                  ={' '}
                   <span className="text-emerald-300">
                     {preview1.venueStayMinutes} min
                   </span>
@@ -530,9 +562,12 @@ export function StaffDashboardPage() {
               <div className="rounded-xl border border-white/10 bg-[#080E1A] px-3 py-2.5">
                 <p className="text-night-secondary">Grup de 4 persoane:</p>
                 <p className="mt-1 font-semibold text-white">
-                  Așteptare {preview4.queueWaitMinutes} min +{' '}
-                  {preview4.groupServiceMinutes + preview4.dwellMinutes} min la
-                  locație ={' '}
+                  ⏳ Coadă {preview4.queueWaitMinutes}m + ⚡ Comandă/Intrare{' '}
+                  {preview4.groupServiceMinutes}m
+                  {preview4.dwellMinutes > 0
+                    ? ` + 🍽️ Stat ${preview4.dwellMinutes}m`
+                    : ''}{' '}
+                  ={' '}
                   <span className="text-emerald-300">
                     {preview4.venueStayMinutes} min
                   </span>
