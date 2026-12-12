@@ -5,15 +5,15 @@ import {
   CATEGORY_META,
   ENTRY_QR_ANCHOR,
   STAGE_ANCHORS,
+  type LiveVenue,
   type MapAnchorPoint,
   type MapCoordinate,
   type VenueCategoryFilter,
-  type VenueItem,
 } from '@/data/mockVenues';
 import type {
   ActiveWindowContext,
-  RankedVenueResult,
-} from '@/utils/activityCalculator';
+  RankedVenueOption,
+} from '@/utils/routeCalculator';
 import { cn } from '@/lib/cn';
 
 const GROUND_W = 400;
@@ -27,12 +27,11 @@ function toPx(coords: MapCoordinate): { left: number; top: number } {
   };
 }
 
-/** Smoothly bends walking routes slightly toward central promenade for natural campus pathing */
 function buildWalkCurvePath(from: MapCoordinate, to: MapCoordinate): string {
   const midX = (from.x + to.x) / 2;
   const midY = (from.y + to.y) / 2;
-  const cx = midX + (50 - midX) * 0.22;
-  const cy = midY + (58 - midY) * 0.22;
+  const cx = midX + (50 - midX) * 0.2;
+  const cy = midY + (58 - midY) * 0.2;
   return `M ${from.x} ${from.y} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${to.x} ${to.y}`;
 }
 
@@ -61,7 +60,7 @@ function ExtrudedPrism({
 }: PrismFacesProps) {
   const effectiveH = highlighted ? h + 8 : h;
   const borderColor = highlighted
-    ? 'rgba(255,255,255,0.65)'
+    ? 'rgba(255,255,255,0.68)'
     : 'rgba(255,255,255,0.16)';
 
   return (
@@ -69,7 +68,7 @@ function ExtrudedPrism({
       style={{
         transformStyle: 'preserve-3d',
         pointerEvents: 'none',
-        opacity: dimmed ? 0.24 : 1,
+        opacity: dimmed ? 0.22 : 1,
         transition: 'opacity 220ms ease',
       }}
     >
@@ -92,7 +91,7 @@ function ExtrudedPrism({
         }}
       />
 
-      {/* South (Front) Wall */}
+      {/* South Wall */}
       <div
         aria-hidden="true"
         style={{
@@ -107,7 +106,7 @@ function ExtrudedPrism({
         }}
       />
 
-      {/* North (Back) Wall */}
+      {/* North Wall */}
       <div
         aria-hidden="true"
         style={{
@@ -122,7 +121,7 @@ function ExtrudedPrism({
         }}
       />
 
-      {/* East (Right) Wall */}
+      {/* East Wall */}
       <div
         aria-hidden="true"
         style={{
@@ -137,7 +136,7 @@ function ExtrudedPrism({
         }}
       />
 
-      {/* West (Left) Wall */}
+      {/* West Wall */}
       <div
         aria-hidden="true"
         style={{
@@ -152,7 +151,7 @@ function ExtrudedPrism({
         }}
       />
 
-      {/* Roof (Top Face) */}
+      {/* Roof */}
       <div
         aria-hidden="true"
         style={{
@@ -174,23 +173,25 @@ function ExtrudedPrism({
 }
 
 export interface FestivalMap3DViewProps {
-  allVenues: VenueItem[];
-  rankedVenues: RankedVenueResult[];
-  activeCategory: VenueCategoryFilter;
+  allVenues: LiveVenue[];
+  candidateOptions: RankedVenueOption[];
+  activeCategory: VenueCategoryFilter | null;
   startPoint: MapAnchorPoint;
-  selectedVenueId: string | null;
-  lockedVenueId: string | null;
+  chainedStops: LiveVenue[];
+  previewVenueId: string | null;
+  routeConfirmed: boolean;
   windowContext: ActiveWindowContext | null;
   onSelectVenue: (venueId: string) => void;
 }
 
 export function FestivalMap3DView({
   allVenues,
-  rankedVenues,
+  candidateOptions,
   activeCategory,
   startPoint,
-  selectedVenueId,
-  lockedVenueId,
+  chainedStops,
+  previewVenueId,
+  routeConfirmed,
   windowContext,
   onSelectVenue,
 }: FestivalMap3DViewProps) {
@@ -204,10 +205,8 @@ export function FestivalMap3DView({
     startY: number;
     startBearing: number;
     startPitch: number;
-    moved: boolean;
   } | null>(null);
 
-  // Smooth gentle auto-orbit mode when toggled
   useEffect(() => {
     if (!autoOrbit) return;
     let rafId = 0;
@@ -228,28 +227,62 @@ export function FestivalMap3DView({
   }, [autoOrbit]);
 
   const rankedById = useMemo(() => {
-    const map = new Map<string, RankedVenueResult>();
-    for (const r of rankedVenues) {
+    const map = new Map<string, RankedVenueOption>();
+    for (const r of candidateOptions) {
       map.set(r.venue.id, r);
     }
     return map;
-  }, [rankedVenues]);
+  }, [candidateOptions]);
 
-  const selectedRanked = selectedVenueId
-    ? rankedById.get(selectedVenueId) ?? null
+  const stopIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    chainedStops.forEach((s, idx) => map.set(s.id, idx + 1));
+    return map;
+  }, [chainedStops]);
+
+  const previewOption = previewVenueId
+    ? rankedById.get(previewVenueId) ?? null
     : null;
-  const selectedVenue = selectedRanked?.venue ?? null;
+  const previewVenue =
+    previewOption && !stopIndexById.has(previewOption.venue.id)
+      ? previewOption.venue
+      : null;
+
   const nextStageAnchor = windowContext
     ? STAGE_ANCHORS[windowContext.toStage]
     : null;
 
-  const primaryPathD = selectedVenue
-    ? buildWalkCurvePath(startPoint.coords, selectedVenue.coords)
+  // Build multi-segment confirmed/chained route: Start -> Stop 1 -> Stop 2 -> ...
+  const chainedSegments = useMemo(() => {
+    const segs: string[] = [];
+    let prev = startPoint.coords;
+    for (const stop of chainedStops) {
+      segs.push(buildWalkCurvePath(prev, stop.coords));
+      prev = stop.coords;
+    }
+    return segs;
+  }, [startPoint.coords, chainedStops]);
+
+  const lastChainedCoords =
+    chainedStops.length > 0
+      ? chainedStops[chainedStops.length - 1].coords
+      : startPoint.coords;
+
+  // Preview segment from current origin (last stop or start) -> previewed candidate
+  const previewSegment = previewVenue
+    ? buildWalkCurvePath(lastChainedCoords, previewVenue.coords)
     : null;
 
-  const onwardPathD =
-    selectedVenue && nextStageAnchor
-      ? buildWalkCurvePath(selectedVenue.coords, nextStageAnchor.coords)
+  // Onward segment to Next Concert Stage (from preview venue if selected, else from last chained stop)
+  const finalRouteEndpoint = previewVenue
+    ? previewVenue.coords
+    : chainedStops.length > 0
+      ? chainedStops[chainedStops.length - 1].coords
+      : null;
+
+  const onwardSegment =
+    finalRouteEndpoint && nextStageAnchor
+      ? buildWalkCurvePath(finalRouteEndpoint, nextStageAnchor.coords)
       : null;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -263,7 +296,6 @@ export function FestivalMap3DView({
       startY: e.clientY,
       startBearing: camera.bearing,
       startPitch: camera.pitch,
-      moved: false,
     };
   };
 
@@ -272,9 +304,6 @@ export function FestivalMap3DView({
     if (!drag || !drag.active || drag.pointerId !== e.pointerId) return;
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
-    if (Math.hypot(dx, dy) > 4) {
-      drag.moved = true;
-    }
     setCamera((prev) => ({
       ...prev,
       bearing: drag.startBearing + dx * 0.35,
@@ -289,7 +318,7 @@ export function FestivalMap3DView({
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
-        // Ignore if not captured
+        // Ignore
       }
     }
   };
@@ -302,24 +331,25 @@ export function FestivalMap3DView({
   const adjustZoom = (delta: number) => {
     setCamera((prev) => ({
       ...prev,
-      zoom: Math.max(0.66, Math.min(1.22, Number((prev.zoom + delta).toFixed(2)))),
+      zoom: Math.max(0.64, Math.min(1.22, Number((prev.zoom + delta).toFixed(2)))),
     }));
   };
 
   const billboardInverse = `rotateZ(${-camera.bearing}deg) rotateX(${-camera.pitch}deg)`;
   const startPos = toPx(startPoint.coords);
   const entryPos = toPx(ENTRY_QR_ANCHOR.coords);
+  const liveCount = allVenues.filter((v) => v.isLive).length;
 
   return (
     <section
       aria-label="Hartă interactivă 3D NIBIRU"
-      className="relative h-[43dvh] min-h-[305px] max-h-[410px] w-full overflow-hidden rounded-3xl border border-white/12 bg-[#070B14] select-none touch-none shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+      className="relative h-[41dvh] min-h-[295px] max-h-[395px] w-full overflow-hidden rounded-3xl border border-white/12 bg-[#070B14] select-none touch-none shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
-      {/* Subtle Coastal Horizon Glow */}
+      {/* Subtle Coastal Glow */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_78%_14%,rgba(14,165,233,0.16),transparent_45%),radial-gradient(circle_at_50%_92%,rgba(16,185,129,0.12),transparent_48%)]"
@@ -352,75 +382,108 @@ export function FestivalMap3DView({
             }}
           />
 
-          {/* Ground-Plane Coastal Map & Animated Route Lines */}
+          {/* Ground-Plane Coastal Map & Multi-Segment Animated Route Polylines */}
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
             className="pointer-events-none absolute inset-0 h-full w-full rounded-[26px]"
             style={{ transform: 'translateZ(1.5px)' }}
           >
-            {/* Coastal Black Sea Strip along top-right edge */}
+            {/* Coastal Black Sea Strip */}
             <path
               d="M 62 0 L 100 0 L 100 40 Q 86 24 62 0 Z"
               fill="rgba(14, 165, 233, 0.14)"
             />
 
-            {/* Main Pedestrian Promenades connecting Gate, Hub, Stages */}
+            {/* Main Pedestrian Promenades */}
             <g
-              stroke="rgba(148, 163, 184, 0.18)"
-              strokeWidth="1.8"
+              stroke="rgba(148, 163, 184, 0.16)"
+              strokeWidth="1.7"
               strokeLinecap="round"
               fill="none"
             >
-              <path d="M 50 91 L 50 58 L 80 14" />
-              <path d="M 50 58 L 18 18" />
-              <path d="M 50 58 L 84 74" />
-              <path d="M 18 52 Q 50 62 78 54" />
-              <path d="M 24 34 L 74 34" />
+              <path d="M 50 92 L 50 56 L 82 13" />
+              <path d="M 50 56 L 16 16" />
+              <path d="M 50 56 L 86 74" />
+              <path d="M 14 52 Q 50 62 78 52" />
+              <path d="M 22 34 L 74 34" />
             </g>
 
             {/* Central Plaza Ring */}
             <circle
               cx="50"
-              cy="56"
+              cy="54"
               r="7.5"
               fill="rgba(59, 130, 246, 0.08)"
               stroke="rgba(148, 163, 184, 0.22)"
               strokeWidth="0.6"
             />
 
-            {/* Secondary Onward Route: Selected Venue -> Next Concert Stage */}
-            {onwardPathD ? (
+            {/* Secondary Onward Segment: Final Stop/Candidate -> Concert Stage */}
+            {onwardSegment ? (
               <path
-                d={onwardPathD}
+                d={onwardSegment}
                 fill="none"
                 stroke={
-                  selectedRanked?.fitsInWindow ? '#10B981' : '#F59E0B'
+                  previewOption && !previewOption.fitsInBudget
+                    ? '#EF4444'
+                    : '#10B981'
                 }
-                strokeWidth="1.25"
+                strokeWidth="1.3"
                 strokeDasharray="2.4 2.4"
                 strokeLinecap="round"
-                opacity="0.88"
+                opacity="0.9"
               />
             ) : null}
 
-            {/* Primary Glowing Animated Route: Start Point -> Selected Venue */}
-            {primaryPathD ? (
-              <>
+            {/* Chained Multi-Stop Route Segments (Start -> 1 -> 2 -> ...) */}
+            {chainedSegments.map((d, i) => (
+              <g key={`chain-seg-${i}`}>
                 <path
-                  d={primaryPathD}
+                  d={d}
                   fill="none"
-                  stroke={lockedVenueId === selectedVenue?.id ? '#10B981' : '#38BDF8'}
-                  strokeWidth="3.6"
+                  stroke={routeConfirmed ? '#10B981' : '#38BDF8'}
+                  strokeWidth="3.8"
                   strokeLinecap="round"
-                  opacity="0.28"
+                  opacity="0.3"
                 />
                 <path
-                  d={primaryPathD}
+                  d={d}
                   fill="none"
-                  stroke={lockedVenueId === selectedVenue?.id ? '#34D399' : '#38BDF8'}
-                  strokeWidth="1.5"
-                  strokeDasharray="4 2.4"
+                  stroke={routeConfirmed ? '#34D399' : '#38BDF8'}
+                  strokeWidth="1.65"
+                  strokeDasharray="4 2.2"
+                  strokeLinecap="round"
+                  className="animate-route-flow"
+                />
+              </g>
+            ))}
+
+            {/* Candidate Next-Stop Preview Segment */}
+            {previewSegment ? (
+              <>
+                <path
+                  d={previewSegment}
+                  fill="none"
+                  stroke={
+                    previewOption && !previewOption.fitsInBudget
+                      ? '#EF4444'
+                      : '#38BDF8'
+                  }
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  opacity="0.22"
+                />
+                <path
+                  d={previewSegment}
+                  fill="none"
+                  stroke={
+                    previewOption && !previewOption.fitsInBudget
+                      ? '#F87171'
+                      : '#7DD3FC'
+                  }
+                  strokeWidth="1.4"
+                  strokeDasharray="3.5 2.4"
                   strokeLinecap="round"
                   className="animate-route-flow"
                 />
@@ -428,7 +491,7 @@ export function FestivalMap3DView({
             ) : null}
           </svg>
 
-          {/* Pulsing Start Pin (Default: ENTRY_QR, or active Stage if toggled) */}
+          {/* Pulsing Start Pin */}
           <div
             style={{
               position: 'absolute',
@@ -449,7 +512,7 @@ export function FestivalMap3DView({
             />
           </div>
 
-          {/* Entrance Gate Arch 3D Block (ENTRY_QR) */}
+          {/* Entrance Gate Arch 3D Block */}
           <div
             style={{
               position: 'absolute',
@@ -490,10 +553,25 @@ export function FestivalMap3DView({
             const isStartStage = startPoint.id === stage.id;
             const palette =
               stage.id === 'Main Stage'
-                ? { top: '#F59E0B', front: '#B45309', side: '#78350F', pill: 'border-amber-400/50 text-amber-200' }
+                ? {
+                    top: '#F59E0B',
+                    front: '#B45309',
+                    side: '#78350F',
+                    pill: 'border-amber-400/50 text-amber-200',
+                  }
                 : stage.id === 'Side Stage'
-                  ? { top: '#38BDF8', front: '#0369A1', side: '#0C4A6E', pill: 'border-sky-400/50 text-sky-200' }
-                  : { top: '#10B981', front: '#047857', side: '#064E3B', pill: 'border-emerald-400/50 text-emerald-200' };
+                  ? {
+                      top: '#38BDF8',
+                      front: '#0369A1',
+                      side: '#0C4A6E',
+                      pill: 'border-sky-400/50 text-sky-200',
+                    }
+                  : {
+                      top: '#10B981',
+                      front: '#047857',
+                      side: '#064E3B',
+                      pill: 'border-emerald-400/50 text-emerald-200',
+                    };
 
             return (
               <div
@@ -528,30 +606,39 @@ export function FestivalMap3DView({
                     className={cn(
                       'inline-flex items-center gap-1 whitespace-nowrap rounded-lg border bg-[#0A0F1C]/92 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide shadow-md',
                       palette.pill,
-                      isNextTarget && 'ring-1 ring-white/50',
+                      isNextTarget && 'ring-1 ring-white/55',
                     )}
                   >
+                    {isNextTarget ? '🎵 ' : ''}
                     {stage.shortLabel}
-                    {isNextTarget ? ' • NEXT' : ''}
                   </span>
                 </div>
               </div>
             );
           })}
 
-          {/* 10 Extruded Interactive Venue Buildings */}
+          {/* 13 Extruded Interactive Venue Buildings (Live vs Cold-Start Offline) */}
           {allVenues.map((venue) => {
             const pos = toPx(venue.coords);
             const cat = CATEGORY_META[venue.category];
             const ranked = rankedById.get(venue.id);
-            const matchesFilter =
-              activeCategory === 'all' || venue.category === activeCategory;
-            const isSelected = selectedVenueId === venue.id;
-            const isLocked = lockedVenueId === venue.id;
-            const showBadge =
-              matchesFilter &&
+            const stopNumber = stopIndexById.get(venue.id);
+            const isChained = stopNumber !== undefined;
+            const isPreview = previewVenueId === venue.id;
+            const matchesCategory =
+              activeCategory === null ||
+              activeCategory === 'all' ||
+              venue.category === activeCategory;
+
+            const isHighlighted = isChained || isPreview;
+            const isDimmed =
+              !isChained && (!venue.isLive || (activeCategory !== null && !matchesCategory));
+
+            const showRankedPill =
+              !isChained &&
+              venue.isLive &&
               ranked &&
-              (isSelected || ranked.rank <= 4 || activeCategory !== 'all');
+              (isPreview || ranked.rank <= 3 || activeCategory !== null);
 
             return (
               <div
@@ -561,64 +648,77 @@ export function FestivalMap3DView({
                   left: pos.left,
                   top: pos.top,
                   transformStyle: 'preserve-3d',
-                  zIndex: isSelected ? 40 : matchesFilter ? 20 : 5,
+                  zIndex: isChained ? 50 : isPreview ? 40 : venue.isLive ? 20 : 5,
                 }}
               >
                 <ExtrudedPrism
                   w={venue.widthPx}
                   d={venue.depthPx}
                   h={venue.heightPx}
-                  topColor={cat.topHex}
-                  frontColor={cat.frontHex}
-                  sideColor={cat.sideHex}
-                  glowColor={isLocked ? '#10B981' : cat.accentHex}
-                  highlighted={isSelected || isLocked}
-                  dimmed={!matchesFilter}
+                  topColor={venue.isLive || isChained ? cat.topHex : '#273147'}
+                  frontColor={venue.isLive || isChained ? cat.frontHex : '#1B2233'}
+                  sideColor={venue.isLive || isChained ? cat.sideHex : '#141927'}
+                  glowColor={isChained ? '#10B981' : cat.accentHex}
+                  highlighted={isHighlighted}
+                  dimmed={isDimmed}
                 />
 
-                {/* Interactive Hit Target & Floating Billboard Badge */}
+                {/* Clickable Pin / Numbered Waypoint */}
                 <button
                   type="button"
                   id={`map-venue-pin-${venue.id}`}
-                  aria-label={`${venue.name}${ranked ? ` — gata în ${ranked.totalCompletionMinutes} min` : ''}`}
+                  aria-label={`${venue.name}${venue.isLive ? ' (Live)' : ' (Fără date)'}`}
+                  disabled={!venue.isLive && !isChained}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onSelectVenue(venue.id);
+                    if (venue.isLive || isChained) {
+                      onSelectVenue(venue.id);
+                    }
                   }}
                   style={{
                     position: 'absolute',
                     left: 0,
                     top: 0,
-                    transform: `translate3d(0px, 0px, ${(isSelected ? venue.heightPx + 8 : venue.heightPx) + 14}px) ${billboardInverse} translate3d(-50%, -100%, 0px)`,
+                    transform: `translate3d(0px, 0px, ${(isHighlighted ? venue.heightPx + 8 : venue.heightPx) + 14}px) ${billboardInverse} translate3d(-50%, -100%, 0px)`,
                   }}
                   className={cn(
-                    'group cursor-pointer focus:outline-none',
-                    !matchesFilter && 'opacity-30 hover:opacity-75',
+                    'focus:outline-none',
+                    venue.isLive || isChained
+                      ? 'cursor-pointer'
+                      : 'pointer-events-none opacity-45',
                   )}
                 >
-                  {showBadge && ranked ? (
+                  {isChained ? (
+                    <span
+                      data-testid={`map-stop-badge-${stopNumber}`}
+                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-600 px-2 py-0.5 font-mono text-[10px] font-bold text-white shadow-[0_0_20px_rgba(16,185,129,0.85)]"
+                    >
+                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-white text-[10px] font-black text-emerald-700">
+                        {stopNumber}
+                      </span>
+                      <span className="max-w-[84px] truncate">{venue.name}</span>
+                    </span>
+                  ) : showRankedPill && ranked ? (
                     <span
                       className={cn(
                         'inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums shadow-lg transition-transform active:scale-95',
-                        isLocked
-                          ? 'border-emerald-300 bg-emerald-600 text-white shadow-[0_0_18px_rgba(16,185,129,0.75)]'
-                          : isSelected
-                            ? 'border-white bg-night-cobalt text-white scale-110 shadow-[0_0_20px_rgba(59,130,246,0.85)]'
-                            : !ranked.fitsInWindow
-                              ? 'border-amber-400/50 bg-[#1B130B]/95 text-amber-200'
-                              : 'border-white/25 bg-[#0D1424]/95 text-white hover:border-white/60',
+                        isPreview
+                          ? 'border-white bg-night-cobalt text-white scale-110 shadow-[0_0_20px_rgba(59,130,246,0.85)]'
+                          : !ranked.fitsInBudget
+                            ? 'border-red-400/50 bg-[#210E12]/95 text-red-200'
+                            : 'border-white/25 bg-[#0D1424]/95 text-white hover:border-white/60',
                       )}
                     >
                       <span>#{ranked.rank}</span>
                       <span className="opacity-60">•</span>
-                      <span>{ranked.totalCompletionMinutes} min</span>
+                      <span>{ranked.legFinishMinutes}m</span>
                     </span>
-                  ) : (
+                  ) : venue.isLive ? (
                     <span
-                      className="inline-block h-4 w-4 rounded-full border-2 border-white/60 shadow-md"
+                      className="inline-block h-3.5 w-3.5 rounded-full border-2 border-white/75 shadow"
                       style={{ backgroundColor: cat.accentHex }}
                     />
-                  )}
+                  ) : null}
                 </button>
               </div>
             );
@@ -626,23 +726,54 @@ export function FestivalMap3DView({
         </div>
       </div>
 
-      {/* Top-Left Live Route Legend Overlay */}
-      {selectedRanked ? (
-        <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 max-w-[54%] rounded-xl border border-white/12 bg-[#0A0F1D]/92 px-2.5 py-1.5 backdrop-blur-md">
-          <p className="truncate text-[11px] font-semibold text-white">
-            #{selectedRanked.rank} {selectedRanked.venue.name}
-          </p>
-          <p className="truncate font-mono text-[10px] text-cyan-300 tabular-nums">
-            🚶 {selectedRanked.walkMinutes}m
-            {selectedRanked.walkToNextStageMinutes !== null && windowContext
-              ? ` • +${selectedRanked.walkToNextStageMinutes}m → ${windowContext.toStage}`
-              : ` • gata în ${selectedRanked.totalCompletionMinutes}m`}
-          </p>
-        </div>
-      ) : null}
+      {/* Top-Left Live Status / Chain Legend */}
+      <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 max-w-[54%] rounded-xl border border-white/12 bg-[#0A0F1D]/92 px-2.5 py-1.5 backdrop-blur-md">
+        {chainedStops.length > 0 ? (
+          <>
+            <p className="truncate text-[11px] font-semibold text-emerald-300">
+              Rută: {chainedStops.length}{' '}
+              {chainedStops.length === 1 ? 'oprire' : 'opriri'}
+              {windowContext ? ` → ${windowContext.toStage}` : ''}
+            </p>
+            <p className="truncate font-mono text-[10px] text-night-secondary">
+              {chainedStops.map((s, i) => `${i + 1}.${s.name}`).join(' → ')}
+            </p>
+          </>
+        ) : liveCount === 0 ? (
+          <>
+            <p className="truncate text-[11px] font-semibold text-amber-200">
+              ⚪ 0 locații LIVE încă
+            </p>
+            <p className="truncate text-[10px] text-night-secondary">
+              Așteptăm date live din /staff
+            </p>
+          </>
+        ) : previewOption ? (
+          <>
+            <p className="truncate text-[11px] font-semibold text-white">
+              #{previewOption.rank} {previewOption.venue.name}
+            </p>
+            <p className="truncate font-mono text-[10px] text-cyan-300 tabular-nums">
+              🚶 {previewOption.walkToVenueMinutes}m
+              {windowContext
+                ? ` • +${previewOption.walkToConcertMinutes}m → ${windowContext.toStage}`
+                : ` • gata în ${previewOption.legFinishMinutes}m`}
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="truncate text-[11px] font-semibold text-emerald-300">
+              🟢 {liveCount} {liveCount === 1 ? 'locație' : 'locații'} LIVE
+            </p>
+            <p className="truncate text-[10px] text-night-secondary">
+              Alege o categorie mai jos
+            </p>
+          </>
+        )}
+      </div>
 
       {/* Top-Right 3D Orbit / Reset / Zoom Controls */}
-      <div className="absolute top-3 right-3 z-20 flex flex-col gap-1.5">
+      <div className="absolute top-2.5 right-2.5 z-20 flex flex-col gap-1.5">
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -692,12 +823,9 @@ export function FestivalMap3DView({
       </div>
 
       {/* Bottom Gesture Hint */}
-      <div className="pointer-events-none absolute bottom-2.5 inset-x-3 z-10 flex items-center justify-between text-[10px] text-night-secondary/85">
-        <span className="rounded-full bg-[#0A0F1D]/80 px-2.5 py-0.5 border border-white/10">
-          Trage pentru a roti harta 3D • Atinge o clădire
-        </span>
-        <span className="hidden sm:inline rounded-full bg-[#0A0F1D]/80 px-2 py-0.5 font-mono border border-white/10">
-          NIBIRU 3D
+      <div className="pointer-events-none absolute bottom-2 inset-x-3 z-10 flex items-center justify-between text-[10px] text-night-secondary/85">
+        <span className="rounded-full bg-[#0A0F1D]/85 px-2.5 py-0.5 border border-white/10">
+          Trage pentru 3D • Atinge clădirile LIVE
         </span>
       </div>
     </section>

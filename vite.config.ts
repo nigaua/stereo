@@ -3,6 +3,7 @@ import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { liveVenuesPlugin } from './viteLiveVenuesPlugin';
 
 function getPrivateLanPriority(ip: string): number {
   if (ip.startsWith('192.168.')) return 1;
@@ -38,7 +39,7 @@ function detectLanOrigin(port: number): string {
 const DEV_PORT = Number(process.env.PORT) || 3000;
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [liveVenuesPlugin(), react(), tailwindcss()],
   define: {
     __LAN_ORIGIN__: JSON.stringify(detectLanOrigin(DEV_PORT)),
   },

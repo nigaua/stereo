@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight, Clock, Sparkles, Users } from 'lucide-react';
 import {
   MOCK_LINEUP,
   STAGE_FILTERS,
@@ -13,13 +13,19 @@ import {
   getHourBucketLabel,
   type FreeWindow,
 } from '@/lib/schedule';
-import type { ActiveWindowContext } from '@/utils/activityCalculator';
+import type { ActiveWindowContext } from '@/utils/routeCalculator';
 import { ArtistCard } from '@/components/ArtistCard';
 import { MyScheduleView } from '@/components/MyScheduleView';
 import { MapExplorerView } from '@/pages/MapExplorerView';
 import { cn } from '@/lib/cn';
 
 const STORAGE_KEY = 'setroute_nibiru_selected_artists_v1';
+const GROUP_SIZE_STORAGE_KEY = 'setroute_nibiru_group_size_v1';
+const BUFFER_STORAGE_KEY = 'setroute_nibiru_buffer_min_v1';
+
+const GROUP_SIZE_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+const BUFFER_OPTIONS = [5, 10, 15, 20, 30] as const;
+
 const SPRING = { type: 'spring' as const, bounce: 0, duration: 0.28 };
 
 function loadInitialSelectedIds(): string[] {
@@ -38,9 +44,30 @@ function loadInitialSelectedIds(): string[] {
   }
 }
 
+function loadNumberPref(key: string, fallback: number, min: number, max: number): number {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
+      return Math.round(parsed);
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return fallback;
+}
+
 export function LineupOnboardingPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>(
     loadInitialSelectedIds,
+  );
+  const [groupSize, setGroupSize] = useState<number>(() =>
+    loadNumberPref(GROUP_SIZE_STORAGE_KEY, 2, 1, 8),
+  );
+  const [concertBufferMinutes, setConcertBufferMinutes] = useState<number>(() =>
+    loadNumberPref(BUFFER_STORAGE_KEY, 15, 5, 30),
   );
   const [activeStage, setActiveStage] = useState<StageFilter>('Toate scenele');
   const [step, setStep] = useState<'select' | 'schedule' | 'map'>('select');
@@ -55,6 +82,25 @@ export function LineupOnboardingPage() {
       // Ignore storage quota errors
     }
   }, [selectedIds]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(GROUP_SIZE_STORAGE_KEY, String(groupSize));
+    } catch {
+      // Ignore
+    }
+  }, [groupSize]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        BUFFER_STORAGE_KEY,
+        String(concertBufferMinutes),
+      );
+    } catch {
+      // Ignore
+    }
+  }, [concertBufferMinutes]);
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
@@ -119,7 +165,13 @@ export function LineupOnboardingPage() {
       id: win.id,
       startHHMM: win.startHHMM,
       endHHMM: win.endHHMM,
-      windowMinutes: win.durationMinutes,
+      targetArrivalHHMM: win.targetArrivalHHMM,
+      rawGapMinutes: win.rawGapMinutes,
+      usableBudgetMinutes: win.usableBudgetMinutes,
+      bufferMinutes: win.bufferMinutes,
+      directStageWalkMinutes: win.directStageWalkMinutes,
+      netFreeAfterWalkMinutes: win.netFreeAfterWalkMinutes,
+      isShortPromenadeGap: win.isShortPromenadeGap,
       fromStage: win.fromStage,
       toStage: win.toStage,
       fromArtist: win.fromArtist,
@@ -142,7 +194,7 @@ export function LineupOnboardingPage() {
 
   return (
     <div className="min-h-dvh bg-night-bg text-night-ink">
-      {/* Subtle top coastal night illumination (no purple, no grid) */}
+      {/* Subtle top coastal night illumination */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-0 h-56 bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.14),transparent_70%)]"
@@ -154,12 +206,16 @@ export function LineupOnboardingPage() {
             <MapExplorerView
               key="map-explorer-view"
               windowContext={activeWindow}
+              groupSize={groupSize}
+              concertBufferMinutes={concertBufferMinutes}
               onBack={backToSchedule}
             />
           ) : step === 'schedule' ? (
             <MyScheduleView
               key="schedule-view"
               selectedArtists={selectedArtists}
+              groupSize={groupSize}
+              concertBufferMinutes={concertBufferMinutes}
               onBack={backToSelector}
               onExploreMapNow={openMapFreely}
               onFillFreeWindow={openMapFromWindow}
@@ -193,10 +249,85 @@ export function LineupOnboardingPage() {
                   îți păstrează concertele intacte și îți găsește experiențe
                   fără coadă în pauzele dintre ele.
                 </p>
+
+                {/* Group Size (1..8) & Concert Buffer (5..30 min) Controls */}
+                <div className="mt-4 rounded-2xl border border-white/10 bg-[#101522] p-3.5 space-y-3.5">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+                        <Users className="h-3.5 w-3.5 text-sky-400" />
+                        <span>👥 Câți sunteți în grup?</span>
+                      </span>
+                      <span
+                        id="selected-group-size-readout"
+                        className="font-mono text-xs font-semibold text-sky-300 tabular-nums"
+                      >
+                        {groupSize === 1 ? '1 (doar eu)' : `${groupSize} pers.`}
+                      </span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-4 gap-1.5">
+                      {GROUP_SIZE_OPTIONS.map((size) => {
+                        const active = groupSize === size;
+                        return (
+                          <button
+                            key={size}
+                            type="button"
+                            id={`group-size-btn-${size}`}
+                            onClick={() => setGroupSize(size)}
+                            className={cn(
+                              'min-h-[36px] rounded-xl border font-mono text-xs font-semibold tabular-nums transition active:scale-[0.97] cursor-pointer',
+                              active
+                                ? 'border-night-cobalt bg-night-cobalt text-white shadow-[0_0_14px_-4px_rgba(59,130,246,0.7)]'
+                                : 'border-white/10 bg-[#0A0E18] text-night-secondary hover:border-white/25 hover:text-white',
+                            )}
+                          >
+                            {size === 1 ? '1 (eu)' : size}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-white/[0.08] pt-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+                        <Clock className="h-3.5 w-3.5 text-emerald-400" />
+                        <span>⏱️ Cu cât timp înainte la scenă?</span>
+                      </span>
+                      <span
+                        id="selected-buffer-readout"
+                        className="font-mono text-xs font-semibold text-emerald-300 tabular-nums"
+                      >
+                        {concertBufferMinutes} min
+                      </span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-5 gap-1.5">
+                      {BUFFER_OPTIONS.map((buf) => {
+                        const active = concertBufferMinutes === buf;
+                        return (
+                          <button
+                            key={buf}
+                            type="button"
+                            id={`buffer-btn-${buf}`}
+                            onClick={() => setConcertBufferMinutes(buf)}
+                            className={cn(
+                              'min-h-[36px] rounded-xl border font-mono text-xs font-semibold tabular-nums transition active:scale-[0.97] cursor-pointer',
+                              active
+                                ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
+                                : 'border-white/10 bg-[#0A0E18] text-night-secondary hover:border-white/25 hover:text-white',
+                            )}
+                          >
+                            {buf}m
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
               </header>
 
               {/* 2. Sticky Stage Filter Tabs */}
-              <div className="sticky top-0 z-20 -mx-4 px-4 py-2.5 night-glass border-y border-white/[0.08]">
+              <div className="sticky top-0 z-20 -mx-4 px-4 py-2.5 bg-[#090D17]/95 backdrop-blur-xl border-y border-white/[0.08]">
                 <div
                   role="tablist"
                   aria-label="Filtrează după scenă"
@@ -287,12 +418,12 @@ export function LineupOnboardingPage() {
                             ? '0 artiști aleși'
                             : formatArtistCountRo(selectedArtists.length)}
                         </p>
-                        <p className="text-[11px] text-night-secondary truncate">
+                        <p className="font-mono text-[11px] text-night-secondary truncate tabular-nums">
                           {selectedArtists.length === 0
-                            ? 'Alege favoriții tăi'
+                            ? `${groupSize} pers. · buffer ${concertBufferMinutes}m`
                             : overlappingIds.size > 0
                               ? 'Include suprapuneri'
-                              : 'Concerte protejate'}
+                              : `${groupSize} pers. · -${concertBufferMinutes}m buffer`}
                         </p>
                       </div>
 

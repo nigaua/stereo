@@ -15,5 +15,10 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts"]
+  "include": [
+    "vite.config.ts",
+    "viteLiveVenuesPlugin.ts",
+    "src/data/mockLineup.ts",
+    "src/data/mockVenues.ts"
+  ]
 }

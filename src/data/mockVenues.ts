@@ -1,8 +1,15 @@
-import type { FestivalStage } from '@/data/mockLineup';
+import type { FestivalStage } from './mockLineup';
 
-export type VenueCategory = 'entertainment' | 'food' | 'drinks' | 'merch';
+export type VenueCategory =
+  | 'food'
+  | 'entertainment'
+  | 'toilet'
+  | 'drinks'
+  | 'merch';
 
 export type VenueCategoryFilter = 'all' | VenueCategory;
+
+export type VenueServiceMode = 'PARALLEL_STATIONS' | 'BATCH_SESSION';
 
 export interface MapCoordinate {
   /** Normalized 0..100 west-to-east festival coordinate */
@@ -19,31 +26,74 @@ export interface MapAnchorPoint {
   heightPx: number;
 }
 
-export interface VenueItem {
+export interface LiveVenue {
   id: string;
   name: string;
   tagline: string;
   category: VenueCategory;
   coords: MapCoordinate;
-  /** 3D block visual dimensions in isometric map space */
   widthPx: number;
   depthPx: number;
   heightPx: number;
-  /** Actual experience or eating duration in minutes */
-  activityDurationMin: number;
-  /** Live queue headcount (editable by Step 3 Staff Dashboard) */
-  peopleInQueue: number;
-  /** Visitors served per minute (editable by Step 3 Staff Dashboard) */
-  throughputPerMin: number;
-  /** Short 3-letter venue code used for mock check-in pass preview */
   passPrefix: string;
+
+  /** Cold Start: starts false until a manager publishes live operational data on /staff */
+  isLive: boolean;
+  serviceMode: VenueServiceMode;
+
+  /** PARALLEL_STATIONS: simultaneous open stations / cabins (S >= 1) */
+  activeStations: number;
+
+  /** BATCH_SESSION: fixed capacity per turn (C >= 1) & open spots in next turn (0..C) */
+  batchCapacity: number;
+  availableSpotsNow: number;
+
+  /** Live queues in people */
+  physicalQueue: number;
+  virtualQueue: number;
+
+  /** Service / turn duration in minutes (T_serv / T_tură) */
+  serviceMinutes: number;
+  /** Extra dwell time spent after service (eating / chill; 0 for toilets/takeaway) */
+  dwellMinutes: number;
+
+  updatedAtMs: number;
 }
+
+export interface VenuePatchPayload {
+  isLive?: boolean;
+  serviceMode?: VenueServiceMode;
+  activeStations?: number;
+  batchCapacity?: number;
+  availableSpotsNow?: number;
+  physicalQueue?: number;
+  virtualQueue?: number;
+  serviceMinutes?: number;
+  dwellMinutes?: number;
+}
+
+export interface LiveVenuesSnapshot {
+  version: number;
+  serverNowMs: number;
+  venues: LiveVenue[];
+}
+
+export const CATEGORY_ORDER: readonly VenueCategory[] = [
+  'food',
+  'entertainment',
+  'toilet',
+  'drinks',
+  'merch',
+] as const;
 
 export const CATEGORY_META: Record<
   VenueCategory,
   {
     labelRo: string;
+    shortLabel: string;
     pillLabel: string;
+    emoji: string;
+    descriptionRo: string;
     accentHex: string;
     topHex: string;
     frontHex: string;
@@ -51,27 +101,48 @@ export const CATEGORY_META: Record<
     badgeClass: string;
   }
 > = {
-  entertainment: {
-    labelRo: 'Entertainment',
-    pillLabel: '🎡 Entertainment',
-    accentHex: '#38BDF8',
-    topHex: '#1D4ED8',
-    frontHex: '#15348F',
-    sideHex: '#0F2568',
-    badgeClass: 'border-sky-400/35 bg-sky-500/14 text-sky-300',
-  },
   food: {
-    labelRo: 'Restaurante & Food',
-    pillLabel: '🍔 Restaurante',
+    labelRo: 'Food & Restaurante',
+    shortLabel: 'Food',
+    pillLabel: '🍔 Food',
+    emoji: '🍔',
+    descriptionRo: 'Burgeri, tacos, ramen & mese rapide',
     accentHex: '#F59E0B',
     topHex: '#D97706',
     frontHex: '#9A4F04',
     sideHex: '#713804',
     badgeClass: 'border-amber-400/35 bg-amber-500/14 text-amber-300',
   },
+  entertainment: {
+    labelRo: 'Entertainment',
+    shortLabel: 'Entertainment',
+    pillLabel: '🎡 Entertainment',
+    emoji: '🎡',
+    descriptionRo: 'Video booth, roata panoramică & VR',
+    accentHex: '#38BDF8',
+    topHex: '#1D4ED8',
+    frontHex: '#15348F',
+    sideHex: '#0F2568',
+    badgeClass: 'border-sky-400/35 bg-sky-500/14 text-sky-300',
+  },
+  toilet: {
+    labelRo: 'Toalete / WC',
+    shortLabel: 'Toalete',
+    pillLabel: '🚻 Toalete',
+    emoji: '🚻',
+    descriptionRo: 'Cabine active și timp de așteptare live',
+    accentHex: '#22D3EE',
+    topHex: '#0891B2',
+    frontHex: '#0E7490',
+    sideHex: '#155E75',
+    badgeClass: 'border-cyan-400/35 bg-cyan-500/14 text-cyan-200',
+  },
   drinks: {
     labelRo: 'Bar & Chill',
+    shortLabel: 'Bar & Chill',
     pillLabel: '🍹 Bar & Chill',
+    emoji: '🍹',
+    descriptionRo: 'Cocktailuri, cold brew & lounge',
     accentHex: '#10B981',
     topHex: '#059669',
     frontHex: '#046C4E',
@@ -79,8 +150,11 @@ export const CATEGORY_META: Record<
     badgeClass: 'border-emerald-400/35 bg-emerald-500/14 text-emerald-300',
   },
   merch: {
-    labelRo: 'Merch & Shops',
+    labelRo: 'Merch & Drops',
+    shortLabel: 'Merch',
     pillLabel: '🛍️ Merch',
+    emoji: '🛍️',
+    descriptionRo: 'Drop oficial NIBIRU & sneaker bar',
     accentHex: '#F43F5E',
     topHex: '#E11D48',
     frontHex: '#9F1239',
@@ -89,22 +163,11 @@ export const CATEGORY_META: Record<
   },
 };
 
-export const CATEGORY_FILTERS: ReadonlyArray<{
-  id: VenueCategoryFilter;
-  label: string;
-}> = [
-  { id: 'all', label: '⚡ Toate' },
-  { id: 'entertainment', label: '🎡 Entertainment' },
-  { id: 'food', label: '🍔 Restaurante' },
-  { id: 'drinks', label: '🍹 Bar & Chill' },
-  { id: 'merch', label: '🛍️ Merch' },
-] as const;
-
 export const ENTRY_QR_ANCHOR: MapAnchorPoint = {
   id: 'ENTRY_QR',
   label: 'Intrarea Principală (QR Scan)',
   shortLabel: 'Intrarea QR',
-  coords: { x: 50, y: 91 },
+  coords: { x: 50, y: 92 },
   heightPx: 26,
 };
 
@@ -113,21 +176,21 @@ export const STAGE_ANCHORS: Record<FestivalStage, MapAnchorPoint> = {
     id: 'Main Stage',
     label: 'Main Stage',
     shortLabel: 'Main Stage',
-    coords: { x: 80, y: 14 },
+    coords: { x: 82, y: 13 },
     heightPx: 54,
   },
   'Side Stage': {
     id: 'Side Stage',
     label: 'Side Stage',
     shortLabel: 'Side Stage',
-    coords: { x: 18, y: 18 },
+    coords: { x: 16, y: 16 },
     heightPx: 42,
   },
   'Pulse Stage': {
     id: 'Pulse Stage',
     label: 'Pulse Stage',
     shortLabel: 'Pulse Stage',
-    coords: { x: 84, y: 74 },
+    coords: { x: 86, y: 74 },
     heightPx: 38,
   },
 };
@@ -138,21 +201,77 @@ export const ALL_STAGE_ANCHORS: MapAnchorPoint[] = [
   STAGE_ANCHORS['Pulse Stage'],
 ];
 
-export const INITIAL_MOCK_VENUES: VenueItem[] = [
+const BASE_VENUE_SEEDS: Omit<LiveVenue, 'isLive' | 'physicalQueue' | 'virtualQueue' | 'updatedAtMs'>[] = [
+  // Food & Restaurante (3)
+  {
+    id: 'smash-burger-lab',
+    name: 'Smash Burger Lab',
+    tagline: 'Double smash burgers & cartofi condimentați',
+    category: 'food',
+    coords: { x: 62, y: 62 },
+    widthPx: 32,
+    depthPx: 24,
+    heightPx: 22,
+    passPrefix: 'SBL',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 2,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 3,
+    dwellMinutes: 12,
+  },
+  {
+    id: 'taco-cartel',
+    name: 'Taco Cartel',
+    tagline: 'Street tacos fierbinți & guacamole fresh',
+    category: 'food',
+    coords: { x: 48, y: 76 },
+    widthPx: 30,
+    depthPx: 22,
+    heightPx: 20,
+    passPrefix: 'TAC',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 2,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 2,
+    dwellMinutes: 8,
+  },
+  {
+    id: 'tokyo-street-ramen',
+    name: 'Tokyo Street Ramen',
+    tagline: 'Tonkotsu ramen & gyoza la wok',
+    category: 'food',
+    coords: { x: 22, y: 34 },
+    widthPx: 32,
+    depthPx: 24,
+    heightPx: 24,
+    passPrefix: 'RAM',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 2,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 4,
+    dwellMinutes: 15,
+  },
+
   // Entertainment (3)
   {
     id: 'music-video-booth',
     name: 'Music Video Booth',
     tagline: 'Filmează-ți propriul clip cu lumini de scenă',
     category: 'entertainment',
-    coords: { x: 38, y: 62 },
+    coords: { x: 36, y: 58 },
     widthPx: 34,
     depthPx: 26,
     heightPx: 28,
-    activityDurationMin: 10,
-    peopleInQueue: 6,
-    throughputPerMin: 0.8,
     passPrefix: 'MVB',
+    serviceMode: 'BATCH_SESSION',
+    activeStations: 1,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 10,
+    dwellMinutes: 0,
   },
   {
     id: 'nibiru-giant-wheel',
@@ -163,127 +282,165 @@ export const INITIAL_MOCK_VENUES: VenueItem[] = [
     widthPx: 36,
     depthPx: 36,
     heightPx: 48,
-    activityDurationMin: 12,
-    peopleInQueue: 28,
-    throughputPerMin: 1.5,
     passPrefix: 'WHL',
+    serviceMode: 'BATCH_SESSION',
+    activeStations: 1,
+    batchCapacity: 12,
+    availableSpotsNow: 6,
+    serviceMinutes: 12,
+    dwellMinutes: 0,
   },
   {
     id: 'vr-laser-arena',
     name: 'VR Laser Arena',
     tagline: 'Dueluri multiplayer în arenă neon',
     category: 'entertainment',
-    coords: { x: 18, y: 52 },
+    coords: { x: 14, y: 52 },
     widthPx: 34,
     depthPx: 28,
     heightPx: 30,
-    activityDurationMin: 15,
-    peopleInQueue: 10,
-    throughputPerMin: 1.0,
     passPrefix: 'VRL',
+    serviceMode: 'BATCH_SESSION',
+    activeStations: 1,
+    batchCapacity: 6,
+    availableSpotsNow: 4,
+    serviceMinutes: 15,
+    dwellMinutes: 0,
   },
 
-  // Food (3)
+  // Toalete / WC (3)
   {
-    id: 'smash-burger-lab',
-    name: 'Smash Burger Lab',
-    tagline: 'Double smash burgers & cartofi condimentați',
-    category: 'food',
-    coords: { x: 64, y: 62 },
-    widthPx: 32,
-    depthPx: 24,
-    heightPx: 22,
-    activityDurationMin: 12,
-    peopleInQueue: 14,
-    throughputPerMin: 1.8,
-    passPrefix: 'SBL',
+    id: 'toalete-nord-main',
+    name: 'Toalete Zona Nord (Main)',
+    tagline: 'Cabine multiple lângă Main Stage',
+    category: 'toilet',
+    coords: { x: 64, y: 19 },
+    widthPx: 28,
+    depthPx: 20,
+    heightPx: 17,
+    passPrefix: 'WCN',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 8,
+    batchCapacity: 8,
+    availableSpotsNow: 8,
+    serviceMinutes: 3,
+    dwellMinutes: 0,
   },
   {
-    id: 'taco-cartel',
-    name: 'Taco Cartel',
-    tagline: 'Street tacos fierbinți & guacamole fresh',
-    category: 'food',
-    coords: { x: 52, y: 74 },
-    widthPx: 30,
-    depthPx: 22,
-    heightPx: 20,
-    activityDurationMin: 8,
-    peopleInQueue: 5,
-    throughputPerMin: 1.5,
-    passPrefix: 'TAC',
+    id: 'toalete-plaza-central',
+    name: 'Toalete Plaza Central',
+    tagline: 'Cabine în inima promenadei centrale',
+    category: 'toilet',
+    coords: { x: 50, y: 48 },
+    widthPx: 28,
+    depthPx: 20,
+    heightPx: 17,
+    passPrefix: 'WCP',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 6,
+    batchCapacity: 6,
+    availableSpotsNow: 6,
+    serviceMinutes: 3,
+    dwellMinutes: 0,
   },
   {
-    id: 'tokyo-street-ramen',
-    name: 'Tokyo Street Ramen',
-    tagline: 'Tonkotsu ramen & gyoza la wok',
-    category: 'food',
-    coords: { x: 24, y: 34 },
-    widthPx: 32,
-    depthPx: 24,
-    heightPx: 24,
-    activityDurationMin: 15,
-    peopleInQueue: 18,
-    throughputPerMin: 1.2,
-    passPrefix: 'RAM',
+    id: 'toalete-faleza-sud',
+    name: 'Toalete Faleză Sud',
+    tagline: 'Acces rapid din zona Intrării & Faleză',
+    category: 'toilet',
+    coords: { x: 34, y: 82 },
+    widthPx: 28,
+    depthPx: 20,
+    heightPx: 17,
+    passPrefix: 'WCS',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 6,
+    batchCapacity: 6,
+    availableSpotsNow: 6,
+    serviceMinutes: 3,
+    dwellMinutes: 0,
   },
 
-  // Drinks (2)
+  // Bar & Chill (2)
   {
     id: 'neon-cocktail-bar',
     name: 'Neon Cocktail Bar',
     tagline: 'Signature cocktails & servire expres',
     category: 'drinks',
-    coords: { x: 78, y: 54 },
+    coords: { x: 78, y: 52 },
     widthPx: 30,
     depthPx: 22,
     heightPx: 22,
-    activityDurationMin: 5,
-    peopleInQueue: 9,
-    throughputPerMin: 2.5,
     passPrefix: 'BAR',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 3,
+    batchCapacity: 6,
+    availableSpotsNow: 6,
+    serviceMinutes: 2,
+    dwellMinutes: 5,
   },
   {
     id: 'sunset-oasis-lounge',
     name: 'Sunset Oasis Lounge',
     tagline: 'Cold brew, mocktails & beanbags la umbră',
     category: 'drinks',
-    coords: { x: 26, y: 78 },
+    coords: { x: 20, y: 74 },
     widthPx: 34,
     depthPx: 24,
     heightPx: 18,
-    activityDurationMin: 15,
-    peopleInQueue: 4,
-    throughputPerMin: 1.0,
     passPrefix: 'OAS',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 2,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 3,
+    dwellMinutes: 15,
   },
 
-  // Merch (2)
+  // Merch & Drops (2)
   {
     id: 'nibiru-official-drop-store',
     name: 'NIBIRU Official Drop Store',
     tagline: 'Hanorace, tricouri & drop-uri ediție limitată',
     category: 'merch',
-    coords: { x: 50, y: 34 },
+    coords: { x: 48, y: 30 },
     widthPx: 36,
     depthPx: 26,
     heightPx: 26,
-    activityDurationMin: 10,
-    peopleInQueue: 22,
-    throughputPerMin: 1.4,
     passPrefix: 'DRP',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 2,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 3,
+    dwellMinutes: 10,
   },
   {
-    id: 'custom-airbrush-sneaker-bar',
-    name: 'Custom Airbrush Sneaker Bar',
+    id: 'custom-sneaker-bar',
+    name: 'Custom Sneaker Bar',
     tagline: 'Personalizare live cu aerograf pentru sneakerși',
     category: 'merch',
     coords: { x: 68, y: 82 },
     widthPx: 30,
     depthPx: 22,
     heightPx: 21,
-    activityDurationMin: 14,
-    peopleInQueue: 4,
-    throughputPerMin: 0.5,
     passPrefix: 'SNK',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 1,
+    batchCapacity: 2,
+    availableSpotsNow: 2,
+    serviceMinutes: 5,
+    dwellMinutes: 10,
   },
 ];
+
+/** Creates a strict Cold Start catalog where every venue begins offline (isLive: false). */
+export function createColdStartVenues(nowMs = Date.now()): LiveVenue[] {
+  return BASE_VENUE_SEEDS.map((seed) => ({
+    ...seed,
+    isLive: false,
+    physicalQueue: 0,
+    virtualQueue: 0,
+    updatedAtMs: nowMs,
+  }));
+}

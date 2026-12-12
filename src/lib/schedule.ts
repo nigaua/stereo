@@ -1,12 +1,25 @@
 import type { ArtistSet, FestivalStage } from '@/data/mockLineup';
+import { getStageWalkMinutes } from '@/utils/routeCalculator';
 
 export interface FreeWindow {
   id: string;
   startHHMM: string;
   endHHMM: string;
+  /** Target arrival HH:MM at next stage = nextConcertStart - bufferMinutes */
+  targetArrivalHHMM: string;
   startMinutes: number;
   endMinutes: number;
-  durationMinutes: number;
+  /** Raw gap between Concert A end and Concert B start */
+  rawGapMinutes: number;
+  /** Usable window budget W = (start2 - buffer) - end1 */
+  usableBudgetMinutes: number;
+  bufferMinutes: number;
+  /** Direct walking duration from Stage A to Stage B */
+  directStageWalkMinutes: number;
+  /** Net free time left after subtracting buffer and direct stage-to-stage walk */
+  netFreeAfterWalkMinutes: number;
+  /** True when net free time after direct walk & buffer is < 10 min -> "Plimbare pe faleză" */
+  isShortPromenadeGap: boolean;
   fromStage: FestivalStage;
   toStage: FestivalStage;
   fromArtist: string;
@@ -17,7 +30,14 @@ export type ScheduleTimelineEntry =
   | { kind: 'concert'; set: ArtistSet; hasConflict: boolean }
   | { kind: 'free-window'; window: FreeWindow };
 
-export const MIN_FREE_WINDOW_MINUTES = 30;
+export const SHORT_PROMENADE_THRESHOLD_MINUTES = 10;
+
+export function minutesToHHMM(festivalMinutes: number): string {
+  const normalized = ((Math.round(festivalMinutes) % 1440) + 1440) % 1440;
+  const h = Math.floor(normalized / 60);
+  const m = normalized % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
 
 export function sortSetsChronologically(sets: readonly ArtistSet[]): ArtistSet[] {
   return [...sets].sort(
@@ -50,12 +70,13 @@ export function findOverlappingIds(selected: readonly ArtistSet[]): Set<string> 
 }
 
 /**
- * Computes all free windows (>= 30 minutes) between consecutive selected concerts,
- * handling overlapping selections gracefully by tracking the latest-ending concert.
+ * Computes every non-overlapping gap between consecutive selected concerts,
+ * evaluating real usable budget W = (start2 - buffer) - end1 and direct walk time
+ * between Stage A and Stage B so gaps with < 10 min net time trigger "Plimbare pe faleză".
  */
 export function computeFreeWindows(
   selected: readonly ArtistSet[],
-  minGapMinutes = MIN_FREE_WINDOW_MINUTES,
+  concertBufferMinutes = 15,
 ): FreeWindow[] {
   const sorted = sortSetsChronologically(selected);
   if (sorted.length < 2) return [];
@@ -65,16 +86,33 @@ export function computeFreeWindows(
 
   for (let i = 1; i < sorted.length; i++) {
     const next = sorted[i];
-    const gap = next.startMinutes - activePrev.endMinutes;
+    const rawGapMinutes = next.startMinutes - activePrev.endMinutes;
 
-    if (gap >= minGapMinutes) {
+    if (rawGapMinutes > 0) {
+      const targetArrivalMinutes = next.startMinutes - concertBufferMinutes;
+      const usableBudgetMinutes = targetArrivalMinutes - activePrev.endMinutes;
+      const directStageWalkMinutes = getStageWalkMinutes(
+        activePrev.stage,
+        next.stage,
+      );
+      const netFreeAfterWalkMinutes =
+        usableBudgetMinutes - directStageWalkMinutes;
+      const isShortPromenadeGap =
+        netFreeAfterWalkMinutes < SHORT_PROMENADE_THRESHOLD_MINUTES;
+
       windows.push({
         id: `${activePrev.id}__${next.id}`,
         startHHMM: activePrev.endHHMM,
         endHHMM: next.startHHMM,
+        targetArrivalHHMM: minutesToHHMM(targetArrivalMinutes),
         startMinutes: activePrev.endMinutes,
         endMinutes: next.startMinutes,
-        durationMinutes: gap,
+        rawGapMinutes,
+        usableBudgetMinutes,
+        bufferMinutes: concertBufferMinutes,
+        directStageWalkMinutes,
+        netFreeAfterWalkMinutes,
+        isShortPromenadeGap,
         fromStage: activePrev.stage,
         toStage: next.stage,
         fromArtist: activePrev.artistName,
@@ -91,35 +129,38 @@ export function computeFreeWindows(
 }
 
 /**
- * Interleaves selected concerts and detected free windows (>= 30 min) in strict
- * chronological order from 16:00 to 03:00.
+ * Interleaves selected concerts and detected windows (both usable activity windows
+ * and short "Plimbare pe faleză" promenade gaps) in chronological order.
  */
 export function buildScheduleTimeline(
   selected: readonly ArtistSet[],
+  concertBufferMinutes = 15,
 ): {
   entries: ScheduleTimelineEntry[];
   freeWindows: FreeWindow[];
+  usableWindows: FreeWindow[];
   overlappingIds: Set<string>;
 } {
   const sorted = sortSetsChronologically(selected);
   const overlappingIds = findOverlappingIds(sorted);
-  const freeWindows = computeFreeWindows(sorted);
+  const freeWindows = computeFreeWindows(sorted, concertBufferMinutes);
+  const usableWindows = freeWindows.filter((w) => !w.isShortPromenadeGap);
 
   if (sorted.length === 0) {
-    return { entries: [], freeWindows: [], overlappingIds };
+    return { entries: [], freeWindows: [], usableWindows: [], overlappingIds };
   }
 
-  const windowByNextStartKey = new Map<string, FreeWindow>();
+  const windowByNextId = new Map<string, FreeWindow>();
   for (const w of freeWindows) {
     const nextId = w.id.split('__')[1];
     if (nextId) {
-      windowByNextStartKey.set(nextId, w);
+      windowByNextId.set(nextId, w);
     }
   }
 
   const entries: ScheduleTimelineEntry[] = [];
   for (const set of sorted) {
-    const precedingWindow = windowByNextStartKey.get(set.id);
+    const precedingWindow = windowByNextId.get(set.id);
     if (precedingWindow) {
       entries.push({ kind: 'free-window', window: precedingWindow });
     }
@@ -130,7 +171,7 @@ export function buildScheduleTimeline(
     });
   }
 
-  return { entries, freeWindows, overlappingIds };
+  return { entries, freeWindows, usableWindows, overlappingIds };
 }
 
 export function formatArtistCountRo(count: number): string {
@@ -139,7 +180,7 @@ export function formatArtistCountRo(count: number): string {
 }
 
 export function formatFreeWindowHeader(window: FreeWindow): string {
-  return `${window.startHHMM} – ${window.endHHMM} • ${window.durationMinutes} min libere (${window.fromStage} → ${window.toStage})`;
+  return `${window.startHHMM} – ${window.targetArrivalHHMM} • ${Math.max(0, window.usableBudgetMinutes)} min buget (${window.fromStage} → ${window.toStage})`;
 }
 
 export function getHourBucketLabel(startMinutes: number): string {

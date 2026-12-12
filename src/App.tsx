@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { LineupOnboardingPage } from '@/pages/LineupOnboardingPage';
 import { EntryQrPage } from '@/pages/EntryQrPage';
+import { StaffDashboardPage } from '@/pages/StaffDashboardPage';
 
 function normalizePathname(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/';
@@ -8,7 +9,9 @@ function normalizePathname(pathname: string): string {
 
 export function App() {
   const [pathname, setPathname] = useState<string>(() =>
-    typeof window !== 'undefined' ? normalizePathname(window.location.pathname) : '/app',
+    typeof window !== 'undefined'
+      ? normalizePathname(window.location.pathname)
+      : '/app',
   );
 
   useEffect(() => {
@@ -24,7 +27,11 @@ export function App() {
     return <EntryQrPage />;
   }
 
-  // Root `/` and `/app` render the mobile-first client lineup onboarding flow
+  if (pathname === '/staff') {
+    return <StaffDashboardPage />;
+  }
+
+  // Root `/` and `/app` render the mobile-first client flow
   return <LineupOnboardingPage />;
 }
 

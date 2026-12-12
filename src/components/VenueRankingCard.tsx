@@ -1,54 +1,62 @@
-import { ArrowRight, CheckCircle2 } from 'lucide-react';
+import { PlusCircle } from 'lucide-react';
 import { CATEGORY_META } from '@/data/mockVenues';
 import type {
   ActiveWindowContext,
-  RankedVenueResult,
-} from '@/utils/activityCalculator';
+  RankedVenueOption,
+} from '@/utils/routeCalculator';
 import { cn } from '@/lib/cn';
 
 export interface VenueRankingCardProps {
-  item: RankedVenueResult;
+  option: RankedVenueOption;
+  groupSize: number;
+  nextStopNumber: number;
   selected: boolean;
-  locked: boolean;
   windowContext: ActiveWindowContext | null;
   onSelect: (venueId: string) => void;
-  onLockRoute: (venueId: string) => void;
+  onAddToRoute: (venueId: string) => void;
 }
 
 export function VenueRankingCard({
-  item,
+  option,
+  groupSize,
+  nextStopNumber,
   selected,
-  locked,
   windowContext,
   onSelect,
-  onLockRoute,
+  onAddToRoute,
 }: VenueRankingCardProps) {
   const {
     venue,
     rank,
-    walkMinutes,
-    queueWaitMinutes,
-    activityDurationMinutes,
-    timeToEnterMinutes,
-    totalCompletionMinutes,
-    fitsInWindow,
-    bufferLeftMinutes,
-  } = item;
+    walkToVenueMinutes,
+    timing,
+    walkToConcertMinutes,
+    legAndOnwardTotal,
+    legFinishMinutes,
+    fitsInBudget,
+    reserveLeftMinutes,
+  } = option;
 
   const cat = CATEGORY_META[venue.category];
-  const safeTotal = Math.max(1, totalCompletionMinutes);
-  const walkPct = Math.max(8, Math.round((walkMinutes / safeTotal) * 100));
-  const queuePct = Math.max(
-    queueWaitMinutes > 0 ? 8 : 0,
-    Math.round((queueWaitMinutes / safeTotal) * 100),
-  );
-  const actPct = Math.max(12, 100 - walkPct - queuePct);
+  const queueAndService = timing.queueWaitMinutes + timing.groupServiceMinutes;
+  const safeTotal = Math.max(1, legAndOnwardTotal);
+  const walkPct = Math.max(8, Math.round((walkToVenueMinutes / safeTotal) * 100));
+  const queuePct = Math.max(10, Math.round((queueAndService / safeTotal) * 100));
+  const dwellPct =
+    timing.dwellMinutes > 0
+      ? Math.max(8, Math.round((timing.dwellMinutes / safeTotal) * 100))
+      : 0;
+  const onwardPct =
+    windowContext && walkToConcertMinutes > 0
+      ? Math.max(8, 100 - walkPct - queuePct - dwellPct)
+      : 0;
 
   return (
     <div
       id={`venue-card-${venue.id}`}
       data-testid={`venue-card-${venue.id}`}
       data-rank={rank}
+      data-feasible={fitsInBudget ? 'true' : 'false'}
       data-selected={selected ? 'true' : 'false'}
       onClick={() => onSelect(venue.id)}
       role="button"
@@ -61,38 +69,40 @@ export function VenueRankingCard({
       }}
       className={cn(
         'w-full text-left rounded-2xl border p-4 transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-night-cobalt',
-        locked
-          ? 'border-emerald-400/70 bg-[#0D1E1E] shadow-[0_0_24px_-8px_rgba(16,185,129,0.5)]'
+        !fitsInBudget
+          ? 'border-red-500/25 bg-[#150E13] opacity-85 hover:opacity-100'
           : selected
             ? 'border-night-cobalt bg-[#111D34] shadow-[0_0_24px_-8px_rgba(59,130,246,0.55)]'
-            : !fitsInWindow
-              ? 'border-amber-400/25 bg-[#12131C] hover:border-amber-400/45'
-              : 'border-white/10 bg-[#101522] hover:border-white/22 hover:bg-[#141B2D]',
+            : 'border-white/10 bg-[#101522] hover:border-white/22 hover:bg-[#141B2D]',
       )}
     >
-      {/* Top Row: Rank Badge + Name + Total Completion Badge */}
+      {/* Top Header */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span
-              className={cn(
-                'inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[11px] font-bold',
-                rank === 1 && fitsInWindow
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
-                  : 'bg-white/10 text-white border border-white/12',
-              )}
-            >
-              {rank === 1 && fitsInWindow
-                ? '#1 Cea mai rapidă opțiune'
-                : `#${rank}`}
-            </span>
+            {fitsInBudget ? (
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[11px] font-bold',
+                  rank === 1
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
+                    : 'bg-white/10 text-white border border-white/12',
+                )}
+              >
+                {rank === 1 ? '#1 Cel mai rapid' : `#${rank}`}
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-md border border-red-400/35 bg-red-500/16 px-2 py-0.5 font-mono text-[11px] font-bold text-red-200">
+                Blocat
+              </span>
+            )}
             <span
               className={cn(
                 'inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium',
                 cat.badgeClass,
               )}
             >
-              {cat.labelRo}
+              {cat.pillLabel}
             </span>
           </div>
 
@@ -100,7 +110,9 @@ export function VenueRankingCard({
             {venue.name}
           </h3>
           <p className="mt-0.5 text-xs text-night-secondary truncate">
-            {venue.tagline}
+            {venue.serviceMode === 'PARALLEL_STATIONS'
+              ? `${venue.activeStations} ${venue.activeStations === 1 ? 'stație' : 'stații/cabine'} • ${timing.totalQueuePeople} la coadă`
+              : `Ture de ${venue.batchCapacity} locuri (${venue.availableSpotsNow} libere) • ${timing.totalQueuePeople} la coadă`}
           </p>
         </div>
 
@@ -108,103 +120,121 @@ export function VenueRankingCard({
           <div
             className={cn(
               'inline-flex items-center rounded-xl border px-2.5 py-1 font-mono text-xs font-bold tabular-nums',
-              !fitsInWindow
-                ? 'border-amber-400/35 bg-amber-500/14 text-amber-200'
+              !fitsInBudget
+                ? 'border-red-400/35 bg-red-500/14 text-red-200'
                 : rank === 1
                   ? 'border-emerald-400/40 bg-emerald-500/16 text-emerald-300'
                   : 'border-white/14 bg-white/[0.06] text-white',
             )}
           >
-            Gata în {totalCompletionMinutes} min
+            {windowContext
+              ? `${legAndOnwardTotal} min total`
+              : `Gata în ${legFinishMinutes} min`}
           </div>
-          <p className="mt-1 font-mono text-[11px] text-night-secondary tabular-nums">
-            Intri în {timeToEnterMinutes} min
-          </p>
+          {windowContext && reserveLeftMinutes !== null && fitsInBudget ? (
+            <p className="mt-1 font-mono text-[11px] font-semibold text-emerald-300 tabular-nums">
+              Rezervă: +{reserveLeftMinutes} min
+            </p>
+          ) : (
+            <p className="mt-1 font-mono text-[11px] text-night-secondary tabular-nums">
+              Oprire: {legFinishMinutes} min
+            </p>
+          )}
         </div>
       </div>
 
-      {/* Visual 3-Part Breakdown Bar */}
+      {/* Stacked Breakdown Bar */}
       <div className="mt-3">
         <div
           aria-hidden="true"
           className="flex h-2 w-full overflow-hidden rounded-full bg-white/[0.06] gap-0.5"
         >
-          <div
-            style={{ width: `${walkPct}%` }}
-            className="h-full rounded-l-full bg-sky-400"
-          />
+          <div style={{ width: `${walkPct}%` }} className="h-full bg-sky-400" />
           <div
             style={{ width: `${queuePct}%` }}
             className="h-full bg-amber-400"
           />
-          <div
-            style={{ width: `${actPct}%` }}
-            className="h-full rounded-r-full bg-emerald-400"
-          />
+          {dwellPct > 0 ? (
+            <div
+              style={{ width: `${dwellPct}%` }}
+              className="h-full bg-cyan-400"
+            />
+          ) : null}
+          {onwardPct > 0 ? (
+            <div
+              style={{ width: `${onwardPct}%` }}
+              className="h-full bg-emerald-400"
+            />
+          ) : null}
         </div>
 
-        {/* Formula Breakdown Chips */}
+        {/* Exact Transparent Breakdown Pills */}
         <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
           <span className="inline-flex items-center rounded-lg border border-sky-400/20 bg-sky-500/10 px-2 py-0.5 text-sky-200">
-            🚶 Mers: {walkMinutes} min
+            🚶 Mers: {walkToVenueMinutes}m
           </span>
           <span className="inline-flex items-center rounded-lg border border-amber-400/20 bg-amber-500/10 px-2 py-0.5 text-amber-200">
-            ⏳ Coadă: {queueWaitMinutes} min ({venue.peopleInQueue} pers)
+            ⏳ Coadă + Servire ({groupSize} pers): {queueAndService}m
           </span>
-          <span className="inline-flex items-center rounded-lg border border-emerald-400/20 bg-emerald-500/10 px-2 py-0.5 text-emerald-200">
-            🎯 Activitate: {activityDurationMinutes} min
-          </span>
+          {timing.dwellMinutes > 0 ? (
+            <span className="inline-flex items-center rounded-lg border border-cyan-400/20 bg-cyan-500/10 px-2 py-0.5 text-cyan-200">
+              🍽️ Stat: {timing.dwellMinutes}m
+            </span>
+          ) : null}
+          {windowContext ? (
+            <span className="inline-flex items-center rounded-lg border border-emerald-400/20 bg-emerald-500/10 px-2 py-0.5 text-emerald-200">
+              🎵 Spre {windowContext.toStage}: {walkToConcertMinutes}m
+            </span>
+          ) : null}
         </div>
       </div>
 
-      {/* Concert Safety Badge (when opened from a free window) */}
-      {windowContext && bufferLeftMinutes !== null ? (
+      {/* Budget Verdict Banner */}
+      {windowContext && reserveLeftMinutes !== null ? (
         <div
-          data-testid={`safety-badge-${venue.id}`}
+          data-testid={`budget-verdict-${venue.id}`}
           className={cn(
             'mt-3 rounded-xl border px-3 py-2 text-xs font-medium leading-snug',
-            fitsInWindow
+            fitsInBudget
               ? 'border-emerald-400/30 bg-emerald-500/12 text-emerald-200'
-              : 'border-red-400/35 bg-red-500/14 text-red-200',
+              : 'border-red-400/35 bg-red-500/15 text-red-200',
           )}
         >
-          {fitsInWindow
-            ? `✅ Ajungi la ${windowContext.toStage} cu ${bufferLeftMinutes} min rezervă`
-            : `⚠️ Risc de întârziere la concert (+${Math.abs(bufferLeftMinutes)} min peste pauză)`}
+          {fitsInBudget
+            ? `✅ Rezervă rămasă: +${reserveLeftMinutes} min până la ținta ta (${windowContext.targetArrivalHHMM} la ${windowContext.toStage})`
+            : `⛔ Nu e destul timp — ați întârzia cu +${Math.abs(reserveLeftMinutes)} min peste ținta voastră la ${windowContext.toStage}`}
         </div>
       ) : null}
 
-      {/* Primary Action Button on Selected / Locked Card */}
-      {selected || locked ? (
-        <div className="mt-3.5">
-          <button
-            type="button"
-            id={`choose-route-btn-${venue.id}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onLockRoute(venue.id);
-            }}
-            className={cn(
-              'inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold transition active:scale-[0.98] cursor-pointer',
-              locked
-                ? 'border border-emerald-400/45 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/28'
-                : 'bg-night-cobalt text-white shadow-[0_0_20px_-4px_rgba(59,130,246,0.75)] hover:bg-blue-500',
-            )}
-          >
-            {locked ? (
-              <>
-                <CheckCircle2 className="h-4 w-4" />
-                <span>Traseu activ selectat — vezi QR check-in sus</span>
-              </>
-            ) : (
-              <>
-                <span>Alege traseul ăsta</span>
-                <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
-              </>
-            )}
-          </button>
-        </div>
-      ) : null}
+      {/* Add-to-Route Action Button */}
+      <div className="mt-3">
+        <button
+          type="button"
+          id={`add-stop-btn-${venue.id}`}
+          disabled={!fitsInBudget}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (fitsInBudget) {
+              onAddToRoute(venue.id);
+            }
+          }}
+          className={cn(
+            'inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition',
+            fitsInBudget
+              ? 'bg-night-cobalt text-white shadow-[0_0_18px_-4px_rgba(59,130,246,0.7)] hover:bg-blue-500 active:scale-[0.98] cursor-pointer'
+              : 'border border-red-400/25 bg-red-500/10 text-red-300/60 cursor-not-allowed',
+          )}
+        >
+          <PlusCircle className="h-4 w-4" />
+          <span>
+            {!fitsInBudget
+              ? 'Nu încape în fereastra ta'
+              : nextStopNumber === 1
+                ? 'Adaugă în rută'
+                : `Adaugă ca oprirea #${nextStopNumber}`}
+          </span>
+        </button>
+      </div>
     </div>
   );
 }

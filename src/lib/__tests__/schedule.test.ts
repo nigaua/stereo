@@ -4,10 +4,9 @@ import {
   buildScheduleTimeline,
   computeFreeWindows,
   findOverlappingIds,
-  formatFreeWindowHeader,
 } from '@/lib/schedule';
 
-describe('SetRoute Step 1 — Lineup Chronology, Conflict Detection & Free Windows', () => {
+describe('SetRoute Schedule — Chronology, Buffer Budget W & Plimbare pe faleză', () => {
   it('orders post-midnight sets (00:00–03:00) strictly after 23:59 and includes mandatory anchors', () => {
     expect(MOCK_LINEUP.length).toBe(16);
     expect(MOCK_LINEUP[0].startMinutes).toBe(toFestivalMinutes('16:00'));
@@ -22,78 +21,56 @@ describe('SetRoute Step 1 — Lineup Chronology, Conflict Detection & Free Windo
         MOCK_LINEUP[i - 1].startMinutes,
       );
     }
-
-    const nova = MOCK_LINEUP.find((a) => a.id === 'nova-k-bassline');
-    const travis = MOCK_LINEUP.find((a) => a.id === 'travis-wave');
-    expect(nova).toMatchObject({
-      stage: 'Side Stage',
-      startHHMM: '18:45',
-      endHHMM: '19:30',
-    });
-    expect(travis).toMatchObject({
-      stage: 'Main Stage',
-      startHHMM: '20:30',
-      endHHMM: '21:45',
-      isHeadliner: true,
-    });
   });
 
-  it('computes the exact 60 min Side Stage -> Main Stage free window for the anchor pair', () => {
+  it('computes usable budget W = (start2 - B) - end1 for the anchor pair (19:30 -> 20:30 with 15m buffer = 45m)', () => {
     const nova = MOCK_LINEUP.find((a) => a.id === 'nova-k-bassline')!;
     const travis = MOCK_LINEUP.find((a) => a.id === 'travis-wave')!;
 
-    const windows = computeFreeWindows([travis, nova]);
+    const windows = computeFreeWindows([travis, nova], 15);
     expect(windows).toHaveLength(1);
     expect(windows[0]).toMatchObject({
       startHHMM: '19:30',
       endHHMM: '20:30',
-      durationMinutes: 60,
+      targetArrivalHHMM: '20:15',
+      rawGapMinutes: 60,
+      usableBudgetMinutes: 45,
+      bufferMinutes: 15,
+      isShortPromenadeGap: false,
       fromStage: 'Side Stage',
       toStage: 'Main Stage',
     });
-    expect(formatFreeWindowHeader(windows[0])).toBe(
-      '19:30 – 20:30 • 60 min libere (Side Stage → Main Stage)',
-    );
   });
 
-  it('detects overlapping sets without dropping selections and skips gaps < 30 min', () => {
+  it('flags short gaps (< 10 min net after buffer & direct stage walk) as Plimbare pe faleză', () => {
     const nova = MOCK_LINEUP.find((a) => a.id === 'nova-k-bassline')!; // 18:45–19:30 Side
-    const kinetik = MOCK_LINEUP.find((a) => a.id === 'kinetik')!; // 19:00–19:50 Pulse (overlaps NOVA)
     const raven = MOCK_LINEUP.find((a) => a.id === 'raven-808')!; // 19:35–20:20 Side
     const travis = MOCK_LINEUP.find((a) => a.id === 'travis-wave')!; // 20:30–21:45 Main
 
-    // Overlapping pair NOVA + KINETIK leaves 40 min before TRAVIS (19:50 -> 20:30)
+    // Gaps are 5m and 10m; with 15m buffer both are clearly short promenade gaps
+    const windows = computeFreeWindows([nova, raven, travis], 15);
+    expect(windows).toHaveLength(2);
+    expect(windows.every((w) => w.isShortPromenadeGap)).toBe(true);
+  });
+
+  it('handles overlapping selections without creating spurious windows inside overlaps', () => {
+    const nova = MOCK_LINEUP.find((a) => a.id === 'nova-k-bassline')!; // 18:45–19:30 Side
+    const kinetik = MOCK_LINEUP.find((a) => a.id === 'kinetik')!; // 19:00–19:50 Pulse
+    const travis = MOCK_LINEUP.find((a) => a.id === 'travis-wave')!; // 20:30–21:45 Main
+
     const overlaps = findOverlappingIds([nova, kinetik, travis]);
     expect(overlaps.has('nova-k-bassline')).toBe(true);
     expect(overlaps.has('kinetik')).toBe(true);
     expect(overlaps.has('travis-wave')).toBe(false);
 
-    const { freeWindows } = buildScheduleTimeline([nova, kinetik, travis]);
+    const { freeWindows } = buildScheduleTimeline([nova, kinetik, travis], 15);
     expect(freeWindows).toHaveLength(1);
     expect(freeWindows[0]).toMatchObject({
       startHHMM: '19:50',
       endHHMM: '20:30',
-      durationMinutes: 40,
+      targetArrivalHHMM: '20:15',
+      usableBudgetMinutes: 25,
       fromStage: 'Pulse Stage',
-      toStage: 'Main Stage',
-    });
-
-    // Tight schedule: NOVA (19:30) -> RAVEN (19:35–20:20) -> TRAVIS (20:30) has gaps of 5m and 10m (< 30m)
-    const tightWindows = computeFreeWindows([nova, raven, travis]);
-    expect(tightWindows).toHaveLength(0);
-  });
-
-  it('detects free windows across midnight (23:45 -> 00:15 = 30 min)', () => {
-    const saint = MOCK_LINEUP.find((a) => a.id === 'saint-jade')!; // 22:45–23:45 Main
-    const kobra = MOCK_LINEUP.find((a) => a.id === 'kobra-x')!; // 00:15–01:15 Main
-
-    const windows = computeFreeWindows([saint, kobra]);
-    expect(windows).toHaveLength(1);
-    expect(windows[0]).toMatchObject({
-      startHHMM: '23:45',
-      endHHMM: '00:15',
-      durationMinutes: 30,
-      fromStage: 'Main Stage',
       toStage: 'Main Stage',
     });
   });

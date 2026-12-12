@@ -1,5 +1,13 @@
 import { motion } from 'motion/react';
-import { ArrowLeft, ArrowRight, Clock, Compass, Music2, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Clock,
+  Compass,
+  Music2,
+  Sparkles,
+  Waves,
+} from 'lucide-react';
 import type { ArtistSet } from '@/data/mockLineup';
 import {
   buildScheduleTimeline,
@@ -14,6 +22,8 @@ const SPRING = { type: 'spring' as const, bounce: 0, duration: 0.3 };
 
 export interface MyScheduleViewProps {
   selectedArtists: ArtistSet[];
+  groupSize: number;
+  concertBufferMinutes: number;
   onBack: () => void;
   onExploreMapNow: () => void;
   onFillFreeWindow: (window: FreeWindow) => void;
@@ -21,15 +31,17 @@ export interface MyScheduleViewProps {
 
 export function MyScheduleView({
   selectedArtists,
+  groupSize,
+  concertBufferMinutes,
   onBack,
   onExploreMapNow,
   onFillFreeWindow,
 }: MyScheduleViewProps) {
-  const { entries, freeWindows, overlappingIds } =
-    buildScheduleTimeline(selectedArtists);
+  const { entries, freeWindows, usableWindows, overlappingIds } =
+    buildScheduleTimeline(selectedArtists, concertBufferMinutes);
 
-  const totalFreeMinutes = freeWindows.reduce(
-    (sum, w) => sum + w.durationMinutes,
+  const totalUsableMinutes = usableWindows.reduce(
+    (sum, w) => sum + Math.max(0, w.usableBudgetMinutes),
     0,
   );
 
@@ -43,7 +55,7 @@ export function MyScheduleView({
       className="pb-12"
     >
       {/* Top Back Bar */}
-      <div className="sticky top-0 z-20 -mx-4 px-4 pt-3 pb-3 night-glass border-b border-white/10">
+      <div className="sticky top-0 z-20 -mx-4 px-4 pt-3 pb-3 bg-[#090D17]/95 backdrop-blur-xl border-b border-white/10">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -56,7 +68,7 @@ export function MyScheduleView({
           </button>
 
           <span className="rounded-lg border border-white/10 bg-[#101522] px-2.5 py-1 font-mono text-[11px] font-medium text-night-secondary tabular-nums">
-            16:00 – 03:00
+            👥 {groupSize} pers. · -{concertBufferMinutes}m
           </span>
         </div>
       </div>
@@ -70,11 +82,16 @@ export function MyScheduleView({
           Concertele tale protejate și pauzele libere
         </h1>
         <p className="mt-1.5 text-sm text-night-secondary leading-relaxed">
-          SetRoute îți păstrează fiecare concert ales și evidențiază ferestrele
-          de minimum 30 min în care încap experiențe fără coadă.
+          Calculăm bugetul real al fiecărei ferestre cu{' '}
+          <strong className="text-white">{concertBufferMinutes} min</strong>{' '}
+          rezervă înainte de concert, pentru un grup de{' '}
+          <strong className="text-white">
+            {groupSize === 1 ? '1 persoană' : `${groupSize} persoane`}
+          </strong>
+          .
         </p>
 
-        {/* Direct 3D Map Launch CTA for newly arrived festival-goers */}
+        {/* Direct 3D Map Launch CTA */}
         <button
           type="button"
           id="explore-3d-map-now-btn"
@@ -85,7 +102,10 @@ export function MyScheduleView({
             <Compass className="h-4 w-4 text-cyan-400 shrink-0" />
             <span>Explorează Harta 3D acum</span>
           </span>
-          <ArrowRight className="h-4 w-4 text-cyan-300 shrink-0" strokeWidth={2.2} />
+          <ArrowRight
+            className="h-4 w-4 text-cyan-300 shrink-0"
+            strokeWidth={2.2}
+          />
         </button>
 
         {/* Compact Metrics Strip */}
@@ -103,12 +123,12 @@ export function MyScheduleView({
           <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-3">
             <div className="flex items-center gap-1.5 text-xs text-emerald-200/90">
               <Clock className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Ferestre libere</span>
+              <span>Ferestre utile</span>
             </div>
             <p className="mt-1 font-mono text-lg font-semibold text-emerald-300 tabular-nums">
-              {freeWindows.length === 0
-                ? '0 pauze ≥ 30m'
-                : `${freeWindows.length} (${totalFreeMinutes} min)`}
+              {usableWindows.length === 0
+                ? '0 pauze lungi'
+                : `${usableWindows.length} (${totalUsableMinutes} min)`}
             </p>
           </div>
         </div>
@@ -122,19 +142,18 @@ export function MyScheduleView({
         ) : null}
       </section>
 
-      {/* Free Windows Quick Summary Header */}
+      {/* Timeline & Windows */}
       <section className="mt-2">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-night-secondary">
-            Cronologie &amp; Ferestre libere detectate
+            Cronologie &amp; Ferestre detectate
           </h2>
           <span className="font-mono text-[11px] text-night-muted tabular-nums">
             {freeWindows.length}{' '}
-            {freeWindows.length === 1 ? 'fereastră' : 'ferestre'}
+            {freeWindows.length === 1 ? 'interval' : 'intervale'}
           </span>
         </div>
 
-        {/* Chronological Interleaved Timeline */}
         <div className="relative space-y-3">
           {entries.map((entry) => {
             if (entry.kind === 'concert') {
@@ -190,15 +209,55 @@ export function MyScheduleView({
 
             const { window: win } = entry;
 
+            // Short gap -> Warm "Plimbare pe faleză" recommendation
+            if (win.isShortPromenadeGap) {
+              return (
+                <div
+                  key={`window-${win.id}`}
+                  data-testid={`promenade-gap-${win.id}`}
+                  className="rounded-2xl border border-cyan-400/30 bg-[#0B1922] p-4 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                      <Waves className="h-3.5 w-3.5 text-cyan-400" />
+                      <span>Plimbare pe faleză</span>
+                    </span>
+                    <span className="font-mono text-[11px] text-cyan-200/80 tabular-nums">
+                      {win.startHHMM} – {win.endHHMM} ({win.rawGapMinutes}m)
+                    </span>
+                  </div>
+
+                  <p className="text-xs leading-relaxed text-cyan-50">
+                    🌊 Timp scurt între concerte — nu merită să stați la coadă.
+                    Vă puteți plimba liniștiți pe faleză spre{' '}
+                    <strong>{win.toStage}</strong> ca să ajungeți cu{' '}
+                    <strong>{win.bufferMinutes} min</strong> înainte!
+                  </p>
+
+                  <p className="font-mono text-[10px] text-cyan-200/70 tabular-nums">
+                    Buget până la {win.targetArrivalHHMM}:{' '}
+                    {Math.max(0, win.usableBudgetMinutes)}m • Drum direct{' '}
+                    {win.fromStage} → {win.toStage}: {win.directStageWalkMinutes}
+                    m
+                  </p>
+                </div>
+              );
+            }
+
             return (
               <div
                 key={`window-${win.id}`}
                 data-testid={`free-window-${win.id}`}
                 className="relative rounded-2xl border border-emerald-400/35 bg-[#0E1E22] p-4 shadow-[0_8px_28px_-12px_rgba(16,185,129,0.35)]"
               >
-                <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Fereastră liberă detectată</span>
+                <div className="flex items-center justify-between gap-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Fereastră liberă detectată</span>
+                  </span>
+                  <span className="text-emerald-200/80 tabular-nums">
+                    Țintă {win.targetArrivalHHMM}
+                  </span>
                 </div>
 
                 <p className="mt-1.5 font-mono text-sm font-semibold text-white leading-snug tabular-nums">
@@ -206,7 +265,8 @@ export function MyScheduleView({
                 </p>
 
                 <p className="mt-1 text-xs text-emerald-100/75">
-                  După {win.fromArtist}, înainte de {win.toArtist}
+                  Pauză {win.rawGapMinutes} min − {win.bufferMinutes} min buffer
+                  înainte de {win.toArtist} ({win.endHHMM})
                 </p>
 
                 <button
@@ -223,17 +283,15 @@ export function MyScheduleView({
           })}
         </div>
 
-        {freeWindows.length === 0 ? (
+        {selectedArtists.length < 2 ? (
           <div className="mt-4 rounded-2xl border border-white/10 bg-[#101522] p-4 text-center space-y-2">
             <p className="text-sm font-semibold text-white">
-              {selectedArtists.length < 2
-                ? 'Alege cel puțin 2 concerte pentru a detecta pauzele dintre ele'
-                : 'Program legat strâns — nicio pauză de minim 30 min'}
+              Alege cel puțin 2 concerte pentru a detecta pauzele dintre ele
             </p>
             <p className="text-xs text-night-secondary leading-relaxed">
-              {selectedArtists.length < 2
-                ? 'Mai adaugă un artist din lineup (de exemplu NOVA K & BASSLINE și TRAVIS WAVE) ca SetRoute să îți calculeze fereastra liberă.'
-                : 'Concertele alese sunt unul după altul sau se suprapun. Poți explora oricând Harta 3D folosind butonul de sus.'}
+              Mai adaugă un artist din lineup (de exemplu NOVA K &amp; BASSLINE
+              și TRAVIS WAVE) ca SetRoute să calculeze bugetul liber și drumul
+              până la scenă.
             </p>
           </div>
         ) : null}
