@@ -1,33 +1,10 @@
 @import "tailwindcss";
-@import "maplibre-gl/dist/maplibre-gl.css";
 
 @theme {
-  /* Operations Backoffice Light Tokens (/organizer) */
-  --color-canvas: #F8F9FA;
-  --color-surface: #FFFFFF;
-  --color-surface-subtle: #F1F3F5;
-  --color-ink: #14161A;
-  --color-ink-secondary: #525866;
-  --color-ink-muted: #868E9C;
-  --color-border: #E4E7EC;
-  --color-border-strong: #CDD3DC;
-
-  --color-accent: #2F5BD3;
-  --color-accent-hover: #244BB8;
-  --color-accent-soft: #EEF3FD;
-  --color-accent-border: #C5D6FA;
-
-  --color-success: #15803D;
-  --color-success-soft: #ECFDF3;
-  --color-warning: #B45309;
-  --color-warning-soft: #FFFBEB;
-  --color-danger: #DC2626;
-  --color-danger-soft: #FEF2F2;
-
-  /* Night-Festival Native Mobile Tokens (/ & /staff) */
+  /* Unified High-Contrast Night-Festival Tokens (NIBIRU) */
   --color-night-bg: #080A10;
-  --color-night-surface: #111520;
-  --color-night-elevated: #181E2E;
+  --color-night-surface: #101522;
+  --color-night-elevated: #171E2E;
   --color-night-ink: #F8FAFC;
   --color-night-secondary: #94A3B8;
   --color-night-muted: #64748B;
@@ -35,6 +12,28 @@
   --color-night-emerald: #10B981;
   --color-night-amber: #F59E0B;
   --color-night-coral: #EF4444;
+
+  /* Semantic UI Aliases (aligned to dark NIBIRU surfaces) */
+  --color-canvas: #080A10;
+  --color-surface: #101522;
+  --color-surface-subtle: #171E2E;
+  --color-ink: #F8FAFC;
+  --color-ink-secondary: #94A3B8;
+  --color-ink-muted: #64748B;
+  --color-border: rgba(255, 255, 255, 0.10);
+  --color-border-strong: rgba(255, 255, 255, 0.18);
+
+  --color-accent: #3B82F6;
+  --color-accent-hover: #2563EB;
+  --color-accent-soft: rgba(59, 130, 246, 0.14);
+  --color-accent-border: rgba(59, 130, 246, 0.32);
+
+  --color-success: #10B981;
+  --color-success-soft: rgba(16, 185, 129, 0.14);
+  --color-warning: #F59E0B;
+  --color-warning-soft: rgba(245, 158, 11, 0.14);
+  --color-danger: #EF4444;
+  --color-danger-soft: rgba(239, 68, 68, 0.14);
 
   /* Typography */
   --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -47,15 +46,16 @@
   --radius-xl: 20px;
 
   /* Shadows */
-  --shadow-sm: 0 1px 2px rgba(20, 22, 26, 0.05);
-  --shadow-md: 0 2px 4px rgba(20, 22, 26, 0.04), 0 12px 28px -6px rgba(20, 22, 26, 0.08);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 4px 16px -2px rgba(0, 0, 0, 0.48), 0 16px 36px -8px rgba(0, 0, 0, 0.55);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     background-color: var(--color-night-bg);
-    color: var(--color-ink);
+    color: var(--color-night-ink);
+    color-scheme: dark;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -65,72 +65,88 @@
   body {
     margin: 0;
     min-height: 100dvh;
+    background-color: var(--color-night-bg);
+    color: var(--color-night-ink);
     overflow-x: clip;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
   }
 }
 
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 .night-glass {
-  background-color: rgba(13, 16, 24, 0.84);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  background-color: rgba(16, 21, 34, 0.88);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
   border-color: rgba(255, 255, 255, 0.11);
 }
 
 .night-pill {
-  background-color: rgba(16, 20, 30, 0.86);
-  backdrop-filter: blur(20px) saturate(170%);
-  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  background-color: rgba(23, 30, 46, 0.88);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
   border-color: rgba(255, 255, 255, 0.12);
 }
 
 .night-card {
-  background-color: rgba(24, 29, 43, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background-color: #101522;
+  border: 1px solid rgba(255, 255, 255, 0.10);
 }
 
-.night-card:hover {
-  background-color: rgba(31, 38, 56, 0.9);
-  border-color: rgba(255, 255, 255, 0.16);
-}
-
-.translucent-chrome {
-  background-color: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-}
-
-.translucent-pill {
-  background-color: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
+.night-card-elevated {
+  background-color: #171E2E;
+  border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
-.maplibregl-ctrl-attrib {
-  font-size: 9px !important;
-  opacity: 0.45;
-}
-
 @media (prefers-reduced-transparency: reduce) {
   .night-glass,
   .night-pill {
-    background-color: #10141F;
+    background-color: #101522;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
-  .translucent-chrome,
-  .translucent-pill {
-    background-color: #FFFFFF;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+}
+
+@keyframes route-dash-flow {
+  to {
+    stroke-dashoffset: -24;
   }
+}
+
+@keyframes pin-radar {
+  0% {
+    transform: translate(-50%, -50%) scale(0.75);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.35);
+    opacity: 0;
+  }
+}
+
+.animate-route-flow {
+  animation: route-dash-flow 1.15s linear infinite;
+}
+
+.animate-pin-radar {
+  animation: pin-radar 2.1s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
