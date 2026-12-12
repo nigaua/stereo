@@ -11,7 +11,7 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: 3000,
   },
   build: {
     outDir: 'dist',
@@ -19,8 +19,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          maplibre: ['maplibre-gl'],
-          vendor: ['react', 'react-dom', 'motion', '@supabase/supabase-js', 'qrcode.react'],
+          vendor: ['react', 'react-dom', 'motion', 'qrcode.react'],
         },
       },
     },

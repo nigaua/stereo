@@ -1,64 +1,60 @@
 import { useEffect, useState } from 'react';
-import { FestivalExperiencePage } from '@/pages/FestivalExperiencePage';
-import {
-  OrganizerDashboardPage,
-  type OrganizerTab,
-} from '@/pages/OrganizerDashboardPage';
-import { StaffCheckInPage } from '@/pages/StaffCheckInPage';
-import { FestivalProvider } from '@/store/festivalStore';
+import { navigateTo } from '@/api/client';
+import { FanAppPage } from '@/pages/FanAppPage';
+import { FanPassPage } from '@/pages/FanPassPage';
+import { StaffConsolePage } from '@/pages/StaffConsolePage';
+import { StageOpsPage } from '@/pages/StageOpsPage';
+import { PresenterQrPage } from '@/pages/PresenterQrPage';
 
-type SurfaceRoute = '/' | '/staff' | OrganizerTab;
-
-function resolveSurfaceRoute(): SurfaceRoute {
-  const path = window.location.pathname.replace(/\/+$/, '') || '/';
-  if (path === '/staff') return '/staff';
-  if (path === '/organizer/totems') return '/organizer/totems';
-  if (path === '/organizer/simulator') return '/organizer/simulator';
-  if (path === '/organizer/engine') return '/organizer/engine';
-  if (path.startsWith('/organizer') || path === '/admin') return '/organizer';
-  return '/';
-}
-
-function RouterView() {
-  const [route, setRoute] = useState<SurfaceRoute>(resolveSurfaceRoute);
-
-  useEffect(() => {
-    const onPopState = () => setRoute(resolveSurfaceRoute());
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
-
-  const navigateOrganizer = (nextTab: OrganizerTab) => {
-    if (window.location.pathname !== nextTab) {
-      window.history.pushState({}, '', nextTab);
-    }
-    setRoute(nextTab);
-    window.scrollTo({ top: 0 });
-  };
-
-  if (route === '/staff') {
-    return <StaffCheckInPage />;
-  }
-
-  if (route.startsWith('/organizer')) {
-    return (
-      <OrganizerDashboardPage
-        subRoute={route as OrganizerTab}
-        onNavigate={navigateOrganizer}
-      />
-    );
-  }
-
-  // Default: 100% pure consumer QR festival experience (zero admin/demo chrome)
-  return <FestivalExperiencePage />;
+function normalizePathname(pathname: string): string {
+  return pathname.replace(/\/+$/, '') || '/';
 }
 
 export function App() {
-  return (
-    <FestivalProvider>
-      <RouterView />
-    </FestivalProvider>
+  const [pathname, setPathname] = useState<string>(() =>
+    typeof window !== 'undefined' ? normalizePathname(window.location.pathname) : '/app',
   );
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setPathname(normalizePathname(window.location.pathname));
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const passMatch = /^\/app\/pass\/([^/]+)$/.exec(pathname);
+  const isKnownNonRedirectRoute =
+    pathname === '/app' ||
+    Boolean(passMatch) ||
+    pathname === '/staff' ||
+    pathname === '/ops' ||
+    pathname === '/qr';
+
+  useEffect(() => {
+    if (!isKnownNonRedirectRoute) {
+      navigateTo('/app', { replace: true });
+    }
+  }, [isKnownNonRedirectRoute, pathname]);
+
+  if (passMatch) {
+    return <FanPassPage code={decodeURIComponent(passMatch[1])} />;
+  }
+
+  if (pathname === '/staff') {
+    return <StaffConsolePage />;
+  }
+
+  if (pathname === '/ops') {
+    return <StageOpsPage />;
+  }
+
+  if (pathname === '/qr') {
+    return <PresenterQrPage />;
+  }
+
+  return <FanAppPage />;
 }
 
 export default App;

@@ -1,57 +1,54 @@
-# Design System: SetRoute
+# Design System: SetRoute · NIBIRU Live Activity Pass
 
-> Single source of truth for **SetRoute** across its three completely separated real-world surfaces:
-> 1. **Fan QR Mobile Experience (`/` & `/?totem=<zone>`)** — Night-Festival Native Spatial UI
-> 2. **Crew Gate Scanner (`/staff`)** — High-Contrast Outdoor Night Scanner
-> 3. **Organizer Operations Backoffice (`/organizer`)** — Desktop Command Center & Totem QR Generator
-
----
-
-## 1. Physical Scene & Surface Separation
-
-- **Fan Surface (`/`):** Used outdoors at dusk and night (`19:00–02:00`) at a coastal music festival (**Beach, Please! / NIBIRU** scale), one-handed on a smartphone right after scanning an LED totem QR code. Zero admin chrome, zero desktop forms, zero demo switchers. The 3D night map occupies `100dvh`; interaction lives inside a pointer-tracked, spring-driven dark-glass bottom sheet, an Apple Wallet pass, and a top iOS Live Activity offer banner.
-- **Crew Surface (`/staff`):** Used by booth/restaurant gate staff holding a phone outdoors at night to scan fan Wallet QR codes and confirm actual headcount (`1..4`).
-- **Organizer Backoffice (`/organizer`):** Used on an operations laptop to monitor live venue occupancy, standby queues, swap transactions, telemetry controls, and printable/scannable Totem QR codes.
+> Single source of truth for **SetRoute** across its strictly separated real-world surfaces for the NIBIRU Sponsor Video Booth (**"Filming Your Own Music Video"**):
+> 1. **Fan Mobile PWA (`/app` & `/app/pass/:code`)** — Romanian Plan Input, Standby FIFO & Digital QR Pass
+> 2. **Staff Booth Operator Console (`/staff`)** — Landscape Tablet Gate Scanner, Sponsor KPIs & Redistribution Reasoning
+> 3. **Stage Ops Control (`/ops` & `/staff` Live Clock Drawer)** — Live Festival Clock, Stage Schedule & Synchronized Reset
+> 4. **LAN Presenter Dual-QR Screen (`/qr`)** — Side-by-Side Stage-Scannable Fan & Staff Entry QRs
 
 ---
 
-## 2. Color Architecture
+## 1. Physical Scene & Strict Surface Separation
 
-### Night-Festival Consumer & Staff Palette (`/` & `/staff`)
+- **Root Redirect (`/` → `/app`):** Never renders a role-selector landing page or client/staff toggle. Visitors arrive directly on the participant experience.
+- **Fan Mobile Surface (`/app` & `/app/pass/:code`):** Used outdoors at dusk and night at a large music festival (**NIBIRU** scale), one-handed on a smartphone (`max-w-md` centered mobile frame). Zero admin chrome, zero simulation toggles, zero role switchers. Supports natural-language Romanian plan parsing, editable constraint chips (including optional onward concert), backend walking-time evaluations for `West Booth` and `East Booth`, live 120-second dual-consent swap offers, and Apple-Wallet-style digital passes with 4-character check-in codes (`W401`, `E892`).
+- **Staff Tablet Console (`/staff`):** Used on an iPad/tablet in landscape (`max-w-7xl`) at the sponsor booth gate to monitor Sponsor KPIs (`Locuri Rezervate`, `Prezență Verificată`, `Vizitatori din Standby`), inspect protected-booking locks (`BLOCAT & PROTEJAT`) during pending 1-hop swaps, verify actual arriving party headcount (`1..4`) with idempotent duplicate-scan protection, record direct walk-ins before cutoff, and audit live FIFO standby route math.
+- **Stage Ops Control (`/ops` & Discreet Clock Trigger on `/staff`):** Toggled discreetly by clicking the live festival clock in the `/staff` header or opened standalone at `/ops`. Controls the festival clock (`19:05`, `19:14`, `19:43`, custom `HH:MM`), live `Side Stage` and `Main Stage` show times, 1-click 120-second offer expiry, and 1-click synchronized `resetEpoch` hard reset over SSE.
+- **Presenter QR Projection (`/qr`):** Projected on stage with two pure-white quiet-zone QR cards (`Fan QR — SetRoute Client` → `${baseUrl}/app` and `Staff QR — Booth Console` → `${baseUrl}/staff`), auto-detecting the server's LAN IPv4 origin when opened from `localhost` and supporting live tunnel URL overrides.
 
-| CSS Variable | Name | Value | Functional Role |
+---
+
+## 2. Unified Dark NIBIRU Color Architecture
+
+All surfaces share a unified high-contrast night-festival dark palette optimized for outdoor glare and dark-room stage projection (zero purple accents, zero gradient text, zero decorative grid overlays):
+
+| CSS Token | Name | Value | Functional Role |
 | :--- | :--- | :--- | :--- |
-| `--night-bg` | Coastal Night | `#080A10` | Base viewport & deep map canvas (never pure `#000000`) |
-| `--night-glass` | Smoked Obsidian Glass | `rgba(14, 17, 26, 0.84)` | Draggable bottom sheet, floating totem pill, Wallet frame (`backdrop-blur-2xl`) |
-| `--night-card` | Elevated Slate Night | `rgba(25, 30, 44, 0.78)` | Experience cards, lineup pills, venue detail blocks |
-| `--night-card-active` | Lit Surface | `rgba(36, 43, 62, 0.94)` | Selected experience card, active touch feedback |
-| `--night-border` | Specular Hairline | `rgba(255, 255, 255, 0.10)` | `1px` glass edge & card dividers |
-| `--night-border-strong` | Active Edge | `rgba(255, 255, 255, 0.20)` | Focused controls & active route chips |
-| `--night-ink` | Crisp Starlight | `#F8FAFC` | Primary headings, venue titles, times |
-| `--night-ink-secondary` | Cool Mist | `#94A3B8` | Walking durations, secondary descriptions |
-| `--night-ink-muted` | Dim Slate | `#64748B` | Captions, disabled states |
-| `--night-accent` | Electric Cobalt | `#3B82F6` | Active walking path glow, primary CTA, totem pulse |
-| `--night-emerald` | Gate Emerald | `#10B981` | Immediate availability, concert safety margin, valid scan |
-| `--night-amber` | Stage Amber | `#F59E0B` | Live stage beacons, tight queue warning, pending dual-consent |
-| `--night-danger` | Signal Coral | `#EF4444` | Closed cutoff, duplicate scan alert, unsafe concert overlap |
-
-### Operations Backoffice Palette (`/organizer`)
-Retains high-contrast light operational tokens (`--color-canvas: #F8F9FA`, `--color-surface: #FFFFFF`, `--color-ink: #14161A`, `--color-accent: #2F5BD3`) for dense multi-table readability on desktop laptops.
+| `--color-night-bg` | Coastal Night | `#080A10` | Base viewport canvas across all routes (never pure `#000000`) |
+| `--color-night-surface` | Obsidian Slate | `#101522` | Primary cards, headers, session panels, modal surfaces |
+| `--color-night-elevated` | Elevated Slate | `#171E2E` | Interactive controls, nested route blocks, active chips |
+| `--color-border` | Specular Hairline | `rgba(255, 255, 255, 0.10)` | `1px` structural card and section dividers |
+| `--color-border-strong` | Active Edge | `rgba(255, 255, 255, 0.18)` | Input borders, interactive button outlines |
+| `--color-night-ink` | Crisp Starlight | `#F8FAFC` | Primary headings, booth names, pass codes, KPI figures |
+| `--color-night-secondary` | Cool Mist | `#94A3B8` | Walking math explanations, labels, secondary metadata |
+| `--color-night-muted` | Dim Slate | `#64748B` | Captions, historical audit rows, disabled states |
+| `--color-night-cobalt` | Electric Cobalt | `#3B82F6` | Primary CTAs, active clock presets, direct walk-in badges |
+| `--color-night-emerald` | Gate Emerald | `#10B981` | Eligible routes, concert reserve margin, verified check-in, SSE live |
+| `--color-night-amber` | Stage Amber | `#F59E0B` | Protected booking lock (`E892`), 120s pending swap countdown, standby |
+| `--color-night-coral` | Signal Coral | `#EF4444` | Passed check-in cutoff, duplicate scan block, schedule conflict alert |
 
 ---
 
-## 3. Typography
+## 3. Typography & Data Legibility
 
-- **UI & Display (`--font-sans`):** `Geist` — tight display tracking (`-0.03em`) on sheet titles and Wallet headers; clean `15px–16px` mobile body legibility.
-- **Time, Codes & Telemetry (`--font-mono`):** `Geist Mono` with `tabular-nums` — mandatory on concert times (`20:30`), walking minutes (`5 min`), countdowns, and Wallet pass codes (`SR-1950`).
-- **Banned:** `Inter`, generic serifs, gradient text, eyebrow kickers above headings, and emoji icons.
+- **UI & Display (`--font-sans`):** `Geist` — tight display tracking (`-0.025em`) on console titles and digital pass headers; crisp `14px–16px` body legibility for Romanian explanations while preserving English proper nouns (`Side Stage`, `Main Stage`, `Plaza`, `West Booth`, `East Booth`).
+- **Time, Codes & Telemetry (`--font-mono`):** `Geist Mono` with `font-variant-numeric: tabular-nums` — mandatory on festival clocks (`19:05`), session windows (`19:20 – 19:30`), cutoff badges (`Cutoff 19:17`), walking timelines (`19:30 Side Stage -> 19:35 East Booth`), 120s offer countdowns, KPI counters (`8/8`), and 4-character pass codes (`W401`, `E892`).
+- **QR Code Quiet Zones:** All scannable QR blocks (`FanPassPage` and `PresenterQrPage`) render `#080A10` modules on pure `#FFFFFF` quiet-zone cards for instant camera recognition at distance.
 
 ---
 
-## 4. Fluid Motion & Apple Design Physics
+## 4. Ergonomics, Motion & Accessibility
 
-- **1:1 Direct Manipulation:** The consumer bottom sheet tracks pointer movement 1:1 via Pointer Events (`setPointerCapture`) and projects release momentum (`project(velocity)`) to snap smoothly between `Peek`, `Half`, and `Expanded` detents.
-- **Critically Damped Springs:** Default UI transitions use `type: 'spring', bounce: 0, duration: 0.35` — interruptible at any frame, zero cartoon overshoot.
-- **Pointer-Down Response:** All tappable controls respond immediately on press (`active:scale-[0.97]`).
-- **Spatial Anchoring:** Live swap alerts glide down from and dismiss back to the top safe area; the Wallet pass scales smoothly from its floating ticket trigger; 3D map camera transitions ease pitch, bearing, and center together (`550ms`).
-- **Accessibility:** Honors `prefers-reduced-motion: reduce` and `prefers-reduced-transparency: reduce`.
+- **Touch & Operator Ergonomics:** Interactive buttons, headcount selectors, and form inputs maintain `min-h-[42px]` to `min-h-[46px]` targets with immediate press feedback (`active:scale-[0.97]`).
+- **Real-Time State Clarity:** Every mutation broadcasts an authoritative SQLite `FestivalSnapshot` over SSE (`/api/events`), updating KPIs, dual-consent badges, countdown timers, and `resetEpoch` navigation without page reloads.
+- **Accessibility:** Semantic `role="dialog"`, `role="alert"`, and `role="status"` regions for check-in results and withdrawn-offer alerts; honors `prefers-reduced-motion: reduce` and `prefers-reduced-transparency: reduce`.
