@@ -124,6 +124,31 @@
   }
 }
 
+@keyframes route-dash-flow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes pin-radar {
+  0% {
+    transform: translate(-50%, -50%) scale(0.75);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.35);
+    opacity: 0;
+  }
+}
+
+.animate-route-flow {
+  animation: route-dash-flow 1.15s linear infinite;
+}
+
+.animate-pin-radar {
+  animation: pin-radar 2.1s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

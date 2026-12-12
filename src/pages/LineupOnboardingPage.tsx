@@ -11,9 +11,12 @@ import {
   findOverlappingIds,
   formatArtistCountRo,
   getHourBucketLabel,
+  type FreeWindow,
 } from '@/lib/schedule';
+import type { ActiveWindowContext } from '@/utils/activityCalculator';
 import { ArtistCard } from '@/components/ArtistCard';
 import { MyScheduleView } from '@/components/MyScheduleView';
+import { MapExplorerView } from '@/pages/MapExplorerView';
 import { cn } from '@/lib/cn';
 
 const STORAGE_KEY = 'setroute_nibiru_selected_artists_v1';
@@ -40,7 +43,10 @@ export function LineupOnboardingPage() {
     loadInitialSelectedIds,
   );
   const [activeStage, setActiveStage] = useState<StageFilter>('Toate scenele');
-  const [step, setStep] = useState<'select' | 'schedule'>('select');
+  const [step, setStep] = useState<'select' | 'schedule' | 'map'>('select');
+  const [activeWindow, setActiveWindow] = useState<ActiveWindowContext | null>(
+    null,
+  );
 
   useEffect(() => {
     try {
@@ -108,6 +114,32 @@ export function LineupOnboardingPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openMapFromWindow = (win: FreeWindow) => {
+    setActiveWindow({
+      id: win.id,
+      startHHMM: win.startHHMM,
+      endHHMM: win.endHHMM,
+      windowMinutes: win.durationMinutes,
+      fromStage: win.fromStage,
+      toStage: win.toStage,
+      fromArtist: win.fromArtist,
+      toArtist: win.toArtist,
+    });
+    setStep('map');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openMapFreely = () => {
+    setActiveWindow(null);
+    setStep('map');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const backToSchedule = () => {
+    setStep('schedule');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
     <div className="min-h-dvh bg-night-bg text-night-ink">
       {/* Subtle top coastal night illumination (no purple, no grid) */}
@@ -118,11 +150,19 @@ export function LineupOnboardingPage() {
 
       <main className="relative mx-auto w-full max-w-md min-h-dvh px-4">
         <AnimatePresence mode="wait">
-          {step === 'schedule' ? (
+          {step === 'map' ? (
+            <MapExplorerView
+              key="map-explorer-view"
+              windowContext={activeWindow}
+              onBack={backToSchedule}
+            />
+          ) : step === 'schedule' ? (
             <MyScheduleView
               key="schedule-view"
               selectedArtists={selectedArtists}
               onBack={backToSelector}
+              onExploreMapNow={openMapFreely}
+              onFillFreeWindow={openMapFromWindow}
             />
           ) : (
             <motion.div

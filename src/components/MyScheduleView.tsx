@@ -1,11 +1,11 @@
-import { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, ArrowRight, Clock, Music2, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Clock, Compass, Music2, Sparkles } from 'lucide-react';
 import type { ArtistSet } from '@/data/mockLineup';
 import {
   buildScheduleTimeline,
   formatArtistCountRo,
   formatFreeWindowHeader,
+  type FreeWindow,
 } from '@/lib/schedule';
 import { STAGE_STYLES } from '@/components/ArtistCard';
 import { cn } from '@/lib/cn';
@@ -15,13 +15,16 @@ const SPRING = { type: 'spring' as const, bounce: 0, duration: 0.3 };
 export interface MyScheduleViewProps {
   selectedArtists: ArtistSet[];
   onBack: () => void;
+  onExploreMapNow: () => void;
+  onFillFreeWindow: (window: FreeWindow) => void;
 }
 
 export function MyScheduleView({
   selectedArtists,
   onBack,
+  onExploreMapNow,
+  onFillFreeWindow,
 }: MyScheduleViewProps) {
-  const [selectedWindowId, setSelectedWindowId] = useState<string | null>(null);
   const { entries, freeWindows, overlappingIds } =
     buildScheduleTimeline(selectedArtists);
 
@@ -71,8 +74,22 @@ export function MyScheduleView({
           de minimum 30 min în care încap experiențe fără coadă.
         </p>
 
+        {/* Direct 3D Map Launch CTA for newly arrived festival-goers */}
+        <button
+          type="button"
+          id="explore-3d-map-now-btn"
+          onClick={onExploreMapNow}
+          className="mt-4 inline-flex min-h-[46px] w-full items-center justify-between gap-2 rounded-2xl border border-cyan-400/35 bg-[#0E1E2B] px-4 text-xs font-semibold text-cyan-100 shadow-[0_10px_28px_-14px_rgba(34,211,238,0.5)] transition hover:border-cyan-300/60 hover:bg-[#122638] active:scale-[0.985] cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Compass className="h-4 w-4 text-cyan-400 shrink-0" />
+            <span>Explorează Harta 3D acum</span>
+          </span>
+          <ArrowRight className="h-4 w-4 text-cyan-300 shrink-0" strokeWidth={2.2} />
+        </button>
+
         {/* Compact Metrics Strip */}
-        <div className="mt-4 grid grid-cols-2 gap-2.5">
+        <div className="mt-3 grid grid-cols-2 gap-2.5">
           <div className="rounded-2xl border border-white/10 bg-[#101522] px-3.5 py-3">
             <div className="flex items-center gap-1.5 text-xs text-night-secondary">
               <Music2 className="h-3.5 w-3.5 text-night-cobalt" />
@@ -112,7 +129,8 @@ export function MyScheduleView({
             Cronologie &amp; Ferestre libere detectate
           </h2>
           <span className="font-mono text-[11px] text-night-muted tabular-nums">
-            {freeWindows.length} {freeWindows.length === 1 ? 'fereastră' : 'ferestre'}
+            {freeWindows.length}{' '}
+            {freeWindows.length === 1 ? 'fereastră' : 'ferestre'}
           </span>
         </div>
 
@@ -171,7 +189,6 @@ export function MyScheduleView({
             }
 
             const { window: win } = entry;
-            const isPicked = selectedWindowId === win.id;
 
             return (
               <div
@@ -195,28 +212,12 @@ export function MyScheduleView({
                 <button
                   type="button"
                   id={`fill-gap-btn-${win.id}`}
-                  onClick={() =>
-                    setSelectedWindowId((prev) =>
-                      prev === win.id ? null : win.id,
-                    )
-                  }
+                  onClick={() => onFillFreeWindow(win)}
                   className="mt-3.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-night-cobalt px-4 text-xs font-semibold text-white transition hover:bg-blue-500 active:scale-[0.98] cursor-pointer"
                 >
                   <span>Umple pauza fără să ratezi concertul</span>
                   <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={2.2} />
                 </button>
-
-                {isPicked ? (
-                  <div className="mt-2.5 rounded-xl border border-blue-400/30 bg-blue-500/12 px-3 py-2 text-xs leading-relaxed text-blue-100">
-                    Fereastra{' '}
-                    <span className="font-mono font-semibold tabular-nums">
-                      {win.startHHMM} – {win.endHHMM}
-                    </span>{' '}
-                    ({win.durationMinutes} min, {win.fromStage} → {win.toStage})
-                    este pregătită pentru Pasul 2 — recomandări live de
-                    experiențe fără coadă.
-                  </div>
-                ) : null}
               </div>
             );
           })}
@@ -232,7 +233,7 @@ export function MyScheduleView({
             <p className="text-xs text-night-secondary leading-relaxed">
               {selectedArtists.length < 2
                 ? 'Mai adaugă un artist din lineup (de exemplu NOVA K & BASSLINE și TRAVIS WAVE) ca SetRoute să îți calculeze fereastra liberă.'
-                : 'Concertele alese sunt unul după altul sau se suprapun. Poți ajusta selecția dacă vrei să eliberezi o fereastră pentru activări.'}
+                : 'Concertele alese sunt unul după altul sau se suprapun. Poți explora oricând Harta 3D folosind butonul de sus.'}
             </p>
           </div>
         ) : null}
