@@ -231,7 +231,7 @@ export function LineupOnboardingPage() {
   const hasPicks = selectedArtists.length > 0;
 
   return (
-    <div className="min-h-dvh text-lane">
+    <div className="min-h-dvh overflow-x-clip text-lane">
       <RoadWipe trigger={step} />
 
       {/* Desktop road edges framing the phone-width column */}
@@ -242,11 +242,11 @@ export function LineupOnboardingPage() {
         <div className="road-spine absolute inset-0 opacity-70" />
       </div>
 
-      <main className="relative mx-auto w-full max-w-md min-h-dvh px-4 md:max-w-lg">
+      <main className="relative mx-auto w-full max-w-md min-h-dvh overflow-x-clip px-4 md:max-w-lg">
         {/* Persistent brand header */}
         <header className="pt-[max(1rem,env(safe-area-inset-top))] pb-3">
-          <div className="flex items-center justify-between gap-3">
-            <LogoSticker width={140} />
+          <div className="flex items-center justify-between gap-2 sm:gap-3">
+            <LogoSticker width={140} className="h-auto w-[114px] sm:w-[140px]" />
 
             <button
               type="button"
@@ -254,15 +254,14 @@ export function LineupOnboardingPage() {
               onClick={() => setSettingsOpen(true)}
               aria-haspopup="dialog"
               aria-expanded={settingsOpen}
-              className="sticker inline-flex min-h-[44px] shrink-0 items-center gap-1.5 bg-paper px-3 text-[13px] font-bold whitespace-nowrap text-ink transition-transform hover:-rotate-1 active:scale-95 cursor-pointer"
-              style={{ rotate: '2deg' }}
+              className="sticker inline-flex min-h-[44px] shrink-0 items-center gap-1 bg-paper px-2.5 text-[12px] font-bold whitespace-nowrap text-ink transition-transform active:scale-95 cursor-pointer sm:gap-1.5 sm:px-3 sm:text-[13px] sm:rotate-[2deg] sm:hover:-rotate-1"
             >
-              <IconUsers size={16} />
+              <IconUsers size={15} />
               <span id="selected-group-size-readout" className="font-mono tabular-nums">
-                {groupSize === 1 ? '1 (doar eu)' : `${groupSize} pers.`}
+                {groupSize === 1 ? '1 (eu)' : `${groupSize} pers.`}
               </span>
               <span aria-hidden="true" className="text-ink/40">·</span>
-              <IconClock size={16} />
+              <IconClock size={15} />
               <span id="selected-buffer-readout" className="font-mono tabular-nums">
                 {concertBufferMinutes} min
               </span>
@@ -298,6 +297,7 @@ export function LineupOnboardingPage() {
               groupSize={groupSize}
               concertBufferMinutes={concertBufferMinutes}
               onBack={backToSelector}
+              onOpenSettings={() => setSettingsOpen(true)}
               onExploreMapNow={openMapFreely}
               onFillFreeWindow={openMapFromWindow}
             />
@@ -454,7 +454,7 @@ export function LineupOnboardingPage() {
         {settingsOpen ? (
           <motion.div
             key="settings-sheet"
-            className="fixed inset-0 z-[60] flex items-end justify-center"
+            className="fixed inset-0 z-[60] flex items-end justify-center overflow-hidden overscroll-contain"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -463,17 +463,17 @@ export function LineupOnboardingPage() {
             <button
               type="button"
               aria-label="Închide setările"
-              className="absolute inset-0 bg-black/60 cursor-default"
+              className="absolute inset-0 touch-none bg-black/65 cursor-default"
               onClick={() => setSettingsOpen(false)}
             />
             <motion.div
               role="dialog"
               aria-modal="true"
               aria-labelledby="trip-settings-title"
-              className="sticker relative w-full max-w-md bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink md:mb-6"
-              initial={motionKit.reduced ? { opacity: 0 } : { y: '100%', rotate: 2 }}
-              animate={motionKit.reduced ? { opacity: 1 } : { y: 0, rotate: 0 }}
-              exit={motionKit.reduced ? { opacity: 0 } : { y: '100%', rotate: 1 }}
+              className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[24px] bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink shadow-[0_-3px_0_0_var(--color-paper),0_-14px_32px_rgb(0_0_0/0.65)] md:mb-6 md:rounded-[18px] md:shadow-[0_0_0_3px_var(--color-paper),0_14px_30px_rgb(0_0_0/0.65)]"
+              initial={motionKit.reduced ? { opacity: 0 } : { y: '100%' }}
+              animate={motionKit.reduced ? { opacity: 1 } : { y: 0 }}
+              exit={motionKit.reduced ? { opacity: 0 } : { y: '100%' }}
               transition={motionKit.glide}
             >
               <div className="flex items-start justify-between gap-3">

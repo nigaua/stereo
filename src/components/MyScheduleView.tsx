@@ -26,6 +26,7 @@ export interface MyScheduleViewProps {
   groupSize: number;
   concertBufferMinutes: number;
   onBack: () => void;
+  onOpenSettings: () => void;
   onExploreMapNow: () => void;
   onFillFreeWindow: (window: FreeWindow) => void;
 }
@@ -51,6 +52,7 @@ export function MyScheduleView({
   groupSize,
   concertBufferMinutes,
   onBack,
+  onOpenSettings,
   onExploreMapNow,
   onFillFreeWindow,
 }: MyScheduleViewProps) {
@@ -84,9 +86,13 @@ export function MyScheduleView({
             <IconUTurn size={18} />
             <span>Modifică artiștii</span>
           </button>
-          <span className="font-mono text-[12px] font-semibold text-ink-2 tabular-nums">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="inline-flex min-h-[44px] items-center rounded-full bg-asphalt-raised px-3 font-mono text-[12px] font-semibold text-lane tabular-nums ring-[1.5px] ring-lane/25 transition-transform active:scale-95 cursor-pointer"
+          >
             {groupSize} pers. · -{concertBufferMinutes}m
-          </span>
+          </button>
         </div>
 
         <BubbleText as="h1" animate delay={0.1} stagger={0.03} className="mt-5 text-[44px] leading-[1]">

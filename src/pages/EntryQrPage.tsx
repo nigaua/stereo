@@ -370,7 +370,7 @@ export function EntryQrPage() {
                   value={baseUrl}
                   onChange={(e) => setBaseUrl(e.target.value)}
                   placeholder="http://192.168.x.x:3000 sau https://xxxx.lhr.life"
-                  className="min-h-[46px] min-w-0 flex-1 rounded-[12px] bg-paper px-3.5 font-mono text-[14px] font-semibold text-ink placeholder:text-ink/45 focus:outline-none focus-visible:outline-[3px] focus-visible:outline-ultramarine"
+                  className="min-h-[46px] min-w-0 flex-1 rounded-[12px] bg-paper px-3.5 font-mono text-[16px] font-semibold text-ink placeholder:text-ink/45 focus:outline-none focus-visible:outline-[3px] focus-visible:outline-ultramarine"
                 />
                 <button
                   type="button"
