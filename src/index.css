@@ -2,7 +2,7 @@
 @import "maplibre-gl/dist/maplibre-gl.css";
 
 @theme {
-  /* Neutral Surfaces & Text (DESIGN.md Section 2) */
+  /* Operations Backoffice Light Tokens (/organizer) */
   --color-canvas: #F8F9FA;
   --color-surface: #FFFFFF;
   --color-surface-subtle: #F1F3F5;
@@ -12,13 +12,11 @@
   --color-border: #E4E7EC;
   --color-border-strong: #CDD3DC;
 
-  /* Single Brand Accent */
   --color-accent: #2F5BD3;
   --color-accent-hover: #244BB8;
   --color-accent-soft: #EEF3FD;
   --color-accent-border: #C5D6FA;
 
-  /* Semantic Status Colors */
   --color-success: #15803D;
   --color-success-soft: #ECFDF3;
   --color-warning: #B45309;
@@ -26,26 +24,37 @@
   --color-danger: #DC2626;
   --color-danger-soft: #FEF2F2;
 
-  /* Typography (DESIGN.md Section 3) */
+  /* Night-Festival Native Mobile Tokens (/ & /staff) */
+  --color-night-bg: #080A10;
+  --color-night-surface: #111520;
+  --color-night-elevated: #181E2E;
+  --color-night-ink: #F8FAFC;
+  --color-night-secondary: #94A3B8;
+  --color-night-muted: #64748B;
+  --color-night-cobalt: #3B82F6;
+  --color-night-emerald: #10B981;
+  --color-night-amber: #F59E0B;
+  --color-night-coral: #EF4444;
+
+  /* Typography */
   --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Radii (DESIGN.md Section 4) */
+  /* Radii */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-xl: 20px;
 
-  /* Neutral Whisper Shadows */
+  /* Shadows */
   --shadow-sm: 0 1px 2px rgba(20, 22, 26, 0.05);
   --shadow-md: 0 2px 4px rgba(20, 22, 26, 0.04), 0 12px 28px -6px rgba(20, 22, 26, 0.08);
-  --shadow-float: 0 4px 12px rgba(20, 22, 26, 0.06), 0 20px 44px -10px rgba(20, 22, 26, 0.14);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: var(--color-canvas);
+    background-color: var(--color-night-bg);
     color: var(--color-ink);
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -58,31 +67,64 @@
     min-height: 100dvh;
     overflow-x: clip;
   }
+}
 
-  ::selection {
-    background-color: var(--color-accent-soft);
-    color: var(--color-accent);
-  }
+.night-glass {
+  background-color: rgba(13, 16, 24, 0.84);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border-color: rgba(255, 255, 255, 0.11);
+}
+
+.night-pill {
+  background-color: rgba(16, 20, 30, 0.86);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.night-card {
+  background-color: rgba(24, 29, 43, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.night-card:hover {
+  background-color: rgba(31, 38, 56, 0.9);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 
 .translucent-chrome {
-  background-color: rgba(255, 255, 255, 0.8);
+  background-color: rgba(255, 255, 255, 0.82);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
 }
 
 .translucent-pill {
-  background-color: rgba(255, 255, 255, 0.86);
+  background-color: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(16px) saturate(160%);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
 }
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 .maplibregl-ctrl-attrib {
-  font-size: 10px !important;
-  opacity: 0.65;
+  font-size: 9px !important;
+  opacity: 0.45;
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  .night-glass,
+  .night-pill {
+    background-color: #10141F;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
   .translucent-chrome,
   .translucent-pill {
     background-color: #FFFFFF;

@@ -30,15 +30,14 @@ import type {
   VenueConfig,
 } from '@/types/festival';
 
-const STORAGE_KEY = 'setroute-festival-state-v2';
-const ACTIVE_GROUP_KEY = 'setroute-active-group-v2';
-const CHANNEL_NAME = 'setroute-room-solaria-v2';
+const STORAGE_KEY = 'setroute-festival-state-v3';
+const DEVICE_GROUP_SESSION_KEY = 'setroute-device-group-id-v3';
+const CHANNEL_NAME = 'setroute-room-solaria-v3';
 
 const SUPABASE_URL =
-  (import.meta.env.VITE_SUPABASE_URL as string | undefined) ??
-  'https://wxzaqyopfcyhulovtdup.supabase.co';
+  import.meta.env.VITE_SUPABASE_URL ?? 'https://wxzaqyopfcyhulovtdup.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY =
-  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ??
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
   'sb_publishable_UFbwB8jmaLCMuyYx6cBOBA_pnuRxgQP';
 
 interface SyncEnvelope {
@@ -68,6 +67,41 @@ function loadPersistedEnvelope(): SyncEnvelope {
   };
 }
 
+function resolveInitialDeviceGroupId(): {
+  groupId: string;
+  scannedTotemZoneId?: string;
+  joinedExisting: boolean;
+} {
+  const params = new URLSearchParams(window.location.search);
+  const joinId = params.get('join') ?? params.get('group');
+  const totemZone = params.get('totem') ?? params.get('at') ?? undefined;
+
+  if (joinId) {
+    try {
+      window.sessionStorage.setItem(DEVICE_GROUP_SESSION_KEY, joinId);
+    } catch {
+      // Ignore storage error
+    }
+    return { groupId: joinId, scannedTotemZoneId: totemZone, joinedExisting: true };
+  }
+
+  try {
+    const existing = window.sessionStorage.getItem(DEVICE_GROUP_SESSION_KEY);
+    if (existing) {
+      return { groupId: existing, scannedTotemZoneId: totemZone, joinedExisting: false };
+    }
+    const freshId = `visitor-${Math.random().toString(36).slice(2, 8)}`;
+    window.sessionStorage.setItem(DEVICE_GROUP_SESSION_KEY, freshId);
+    return { groupId: freshId, scannedTotemZoneId: totemZone, joinedExisting: false };
+  } catch {
+    return {
+      groupId: `visitor-${Math.random().toString(36).slice(2, 8)}`,
+      scannedTotemZoneId: totemZone,
+      joinedExisting: false,
+    };
+  }
+}
+
 export type SyncConnectionMode = 'connecting' | 'cloud-realtime' | 'local-tabs';
 
 export interface CheckInFeedback {
@@ -81,11 +115,12 @@ export interface FestivalContextValue {
   version: number;
   syncMode: SyncConnectionMode;
   peerCount: number;
-  activeGroupId: string;
-  activeGroup: FanGroup;
-  setActiveGroupId: (groupId: string) => void;
+  /** The real group belonging to THIS smartphone / scanned QR session */
+  deviceGroup: FanGroup;
+  scannedTotemZoneId?: string;
+  setTotemLocation: (zoneId: string) => void;
+  joinSharedGroup: (groupId: string) => void;
   updateGroupPlan: (group: FanGroup) => void;
-  createNewGroup: (name: string, leaderName: string, size: number) => FanGroup;
   bookOption: (groupId: string, optionId: string) => void;
   joinStandby: (groupId: string, targetVenueId?: string) => void;
   cancelBooking: (bookingId: string, actor?: string) => void;
@@ -133,19 +168,18 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
   const clientIdRef = useRef<string>(
     `peer-${Math.random().toString(36).slice(2, 9)}`,
   );
+  const initialIdentity = useMemo(() => resolveInitialDeviceGroupId(), []);
+  const [deviceGroupId, setDeviceGroupId] = useState<string>(initialIdentity.groupId);
+  const [scannedTotemZoneId, setScannedTotemZoneId] = useState<string | undefined>(
+    initialIdentity.scannedTotemZoneId,
+  );
+
   const [envelope, setEnvelope] = useState<SyncEnvelope>(loadPersistedEnvelope);
   const envelopeRef = useRef<SyncEnvelope>(envelope);
   envelopeRef.current = envelope;
 
   const [syncMode, setSyncMode] = useState<SyncConnectionMode>('connecting');
   const [peerCount, setPeerCount] = useState<number>(1);
-  const [activeGroupId, setActiveGroupIdState] = useState<string>(() => {
-    try {
-      return window.localStorage.getItem(ACTIVE_GROUP_KEY) ?? 'group-edi';
-    } catch {
-      return 'group-edi';
-    }
-  });
 
   const localBroadcastRef = useRef<BroadcastChannel | null>(null);
   const supaChannelRef = useRef<RealtimeChannel | null>(null);
@@ -158,17 +192,30 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const broadcastEnvelope = useCallback(
-    (nextEnv: SyncEnvelope) => {
+  const mutate = useCallback(
+    (updater: (prev: FestivalState) => FestivalState, isReset = false) => {
+      const current = envelopeRef.current;
+      const nextState = updater(current.state);
+      const nextEnv: SyncEnvelope = {
+        senderId: clientIdRef.current,
+        version: current.version + 1,
+        updatedAt: Date.now(),
+        state: nextState,
+      };
+      envelopeRef.current = nextEnv;
+      setEnvelope(nextEnv);
       persistLocal(nextEnv);
+
       localBroadcastRef.current?.postMessage({
         type: 'STATE_SYNC',
         envelope: nextEnv,
+        forceReset: isReset,
       });
+
       if (supaChannelRef.current) {
         void supaChannelRef.current.send({
           type: 'broadcast',
-          event: 'state_sync',
+          event: isReset ? 'state_reset' : 'state_sync',
           payload: nextEnv,
         });
       }
@@ -182,10 +229,7 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
         return;
       }
       setEnvelope((current) => {
-        if (
-          !forceReset &&
-          incoming.version < current.version
-        ) {
+        if (!forceReset && incoming.version < current.version) {
           return current;
         }
         if (
@@ -202,7 +246,58 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
     [persistLocal],
   );
 
-  // Set up Local BroadcastChannel + storage event listener (instant 0ms offline cross-tab sync)
+  // Ensure THIS phone's visitor group exists in shared festival state when on consumer route
+  useEffect(() => {
+    const isConsumerView =
+      !window.location.pathname.startsWith('/organizer') &&
+      !window.location.pathname.startsWith('/staff');
+    if (!isConsumerView) return;
+
+    const current = envelopeRef.current.state;
+    const existing = current.groups.find((g) => g.id === deviceGroupId);
+    const validTotem =
+      scannedTotemZoneId && current.zones.some((z) => z.id === scannedTotemZoneId)
+        ? scannedTotemZoneId
+        : undefined;
+
+    if (!existing) {
+      const startZoneId = validTotem ?? 'solaris-side';
+      const showAtZone = current.shows.find((s) => s.stageZoneId === startZoneId);
+      const mainShow = current.shows.find((s) => s.stageZoneId === 'nebula-arena');
+      const shortTag = deviceGroupId.slice(-3).toUpperCase();
+
+      const visitorGroup: FanGroup = {
+        id: deviceGroupId,
+        name: `Gașca #${shortTag}`,
+        leaderName: `Vizitator ${shortTag}`,
+        size: 4,
+        currentZoneId: startZoneId,
+        stayUntilShowId: showAtZone?.id,
+        freeFromMinutes: showAtZone
+          ? showAtZone.endMinutes + showAtZone.delayMinutes
+          : current.clockMinutes,
+        nextShowId: mainShow?.id,
+        arrivalBufferMinutes: 15,
+        flexibleForEarlierMove: true,
+        preferredCategory: 'all',
+      };
+      mutate((s) => upsertFanGroup(s, visitorGroup));
+    } else if (validTotem && existing.currentZoneId !== validTotem && initialIdentity.scannedTotemZoneId) {
+      const showAtZone = current.shows.find((s) => s.stageZoneId === validTotem);
+      mutate((s) =>
+        upsertFanGroup(s, {
+          ...existing,
+          currentZoneId: validTotem,
+          stayUntilShowId: showAtZone?.id,
+          freeFromMinutes: showAtZone
+            ? showAtZone.endMinutes + showAtZone.delayMinutes
+            : s.clockMinutes,
+        }),
+      );
+    }
+  }, [deviceGroupId, initialIdentity.scannedTotemZoneId, mutate, scannedTotemZoneId]);
+
+  // Local BroadcastChannel + storage sync
   useEffect(() => {
     if ('BroadcastChannel' in window) {
       const bc = new BroadcastChannel(CHANNEL_NAME);
@@ -241,7 +336,7 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
     };
   }, [applyIncomingEnvelope]);
 
-  // Set up Supabase Realtime WebSocket Broadcast + Presence (cross-phone / cross-laptop sync)
+  // Supabase Realtime WebSocket Broadcast + Presence
   useEffect(() => {
     if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
       setSyncMode('local-tabs');
@@ -306,82 +401,60 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
     };
   }, [applyIncomingEnvelope]);
 
-  const mutate = useCallback(
-    (updater: (prev: FestivalState) => FestivalState, isReset = false) => {
-      const current = envelopeRef.current;
-      const nextState = updater(current.state);
-      const nextEnv: SyncEnvelope = {
-        senderId: clientIdRef.current,
-        version: current.version + 1,
-        updatedAt: Date.now(),
-        state: nextState,
-      };
-      envelopeRef.current = nextEnv;
-      setEnvelope(nextEnv);
-      persistLocal(nextEnv);
+  const deviceGroup = useMemo<FanGroup>(() => {
+    const found = envelope.state.groups.find((g) => g.id === deviceGroupId);
+    if (found) return found;
+    return {
+      id: deviceGroupId,
+      name: 'Gașca Mea',
+      leaderName: 'Vizitator',
+      size: 4,
+      currentZoneId: scannedTotemZoneId ?? 'solaris-side',
+      stayUntilShowId: 'show-side-sunset',
+      freeFromMinutes: envelope.state.clockMinutes,
+      nextShowId: 'show-main-headliner',
+      arrivalBufferMinutes: 15,
+      flexibleForEarlierMove: true,
+      preferredCategory: 'all',
+    };
+  }, [deviceGroupId, envelope.state.clockMinutes, envelope.state.groups, scannedTotemZoneId]);
 
-      localBroadcastRef.current?.postMessage({
-        type: 'STATE_SYNC',
-        envelope: nextEnv,
-        forceReset: isReset,
-      });
-
-      if (supaChannelRef.current) {
-        void supaChannelRef.current.send({
-          type: 'broadcast',
-          event: isReset ? 'state_reset' : 'state_sync',
-          payload: nextEnv,
-        });
-      } else {
-        broadcastEnvelope(nextEnv);
-      }
+  const setTotemLocation = useCallback(
+    (zoneId: string) => {
+      setScannedTotemZoneId(zoneId);
+      const current = envelopeRef.current.state;
+      const showAtZone = current.shows.find((s) => s.stageZoneId === zoneId);
+      mutate((s) =>
+        upsertFanGroup(s, {
+          ...deviceGroup,
+          currentZoneId: zoneId,
+          stayUntilShowId: showAtZone?.id,
+          freeFromMinutes: showAtZone
+            ? showAtZone.endMinutes + showAtZone.delayMinutes
+            : s.clockMinutes,
+        }),
+      );
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('totem', zoneId);
+      window.history.replaceState({}, '', nextUrl.toString());
     },
-    [broadcastEnvelope, persistLocal],
+    [deviceGroup, mutate],
   );
 
-  const setActiveGroupId = useCallback((groupId: string) => {
-    setActiveGroupIdState(groupId);
+  const joinSharedGroup = useCallback((groupId: string) => {
+    setDeviceGroupId(groupId);
     try {
-      window.localStorage.setItem(ACTIVE_GROUP_KEY, groupId);
+      window.sessionStorage.setItem(DEVICE_GROUP_SESSION_KEY, groupId);
     } catch {
       // Ignore storage error
     }
   }, []);
-
-  const activeGroup = useMemo(() => {
-    return (
-      envelope.state.groups.find((g) => g.id === activeGroupId) ??
-      envelope.state.groups[0]
-    );
-  }, [activeGroupId, envelope.state.groups]);
 
   const updateGroupPlan = useCallback(
     (group: FanGroup) => {
       mutate((s) => upsertFanGroup(s, group));
     },
     [mutate],
-  );
-
-  const createNewGroup = useCallback(
-    (name: string, leaderName: string, size: number): FanGroup => {
-      const id = `group-${Date.now().toString(36)}`;
-      const fresh: FanGroup = {
-        id,
-        name: name.trim() || `${leaderName}'s Group`,
-        leaderName: leaderName.trim() || 'Guest',
-        size: Math.max(1, Math.min(8, size)),
-        currentZoneId: 'solaris-side',
-        freeFromMinutes: envelopeRef.current.state.clockMinutes,
-        nextShowId: 'show-main-headliner',
-        arrivalBufferMinutes: 15,
-        flexibleForEarlierMove: true,
-        preferredCategory: 'all',
-      };
-      mutate((s) => upsertFanGroup(s, fresh));
-      setActiveGroupId(id);
-      return fresh;
-    },
-    [mutate, setActiveGroupId],
   );
 
   const bookOption = useCallback(
@@ -511,11 +584,11 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
       version: envelope.version,
       syncMode,
       peerCount,
-      activeGroupId: activeGroup.id,
-      activeGroup,
-      setActiveGroupId,
+      deviceGroup,
+      scannedTotemZoneId,
+      setTotemLocation,
+      joinSharedGroup,
       updateGroupPlan,
-      createNewGroup,
       bookOption,
       joinStandby,
       cancelBooking,
@@ -530,24 +603,25 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
       resetScenario,
     }),
     [
-      activeGroup,
       addCustomVenue,
       advanceClock,
       bookOption,
       cancelBooking,
       checkInPass,
-      createNewGroup,
+      deviceGroup,
       envelope.state,
       envelope.version,
+      joinSharedGroup,
       joinStandby,
       patchShow,
       patchVenue,
       peerCount,
       resetScenario,
       respondOffer,
+      scannedTotemZoneId,
       sendWalkIns,
-      setActiveGroupId,
       setClock,
+      setTotemLocation,
       syncMode,
       updateGroupPlan,
     ],
