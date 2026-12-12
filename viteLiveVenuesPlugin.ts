@@ -6,6 +6,11 @@ import {
   type LiveVenuesSnapshot,
   type VenuePatchPayload,
 } from './src/data/mockVenues';
+import {
+  applyQueueJoin,
+  applyQueueLeave,
+  applyVenuePatch,
+} from './src/lib/liveVenuesStore';
 
 const SSE_PROXY_FLUSH_COMMENT = `: ${' '.repeat(2048)}\n\n`;
 
@@ -36,13 +41,8 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-SetRoute-Realtime', 'sse');
   res.end(body);
-}
-
-function clampInt(value: unknown, fallback: number, min: number, max: number): number {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(parsed)));
 }
 
 export function createLiveVenuesMiddleware(): {
@@ -138,18 +138,12 @@ export function createLiveVenuesMiddleware(): {
       const venueId = decodeURIComponent(joinMatch[1]);
       void readJsonBody(req)
         .then((body) => {
-          const groupSize = clampInt(body.groupSize, 1, 1, 20);
           const idx = venues.findIndex((v) => v.id === venueId);
           if (idx === -1) {
             sendJson(res, 404, { error: `Locația ${venueId} nu a fost găsită.` });
             return;
           }
-          const current = venues[idx];
-          const updated: LiveVenue = {
-            ...current,
-            virtualQueue: current.virtualQueue + groupSize,
-            updatedAtMs: Date.now(),
-          };
+          const updated = applyQueueJoin(venues[idx], body.groupSize, Date.now());
           venues = venues.map((v, i) => (i === idx ? updated : v));
           version += 1;
           broadcast();
@@ -167,18 +161,12 @@ export function createLiveVenuesMiddleware(): {
       const venueId = decodeURIComponent(leaveMatch[1]);
       void readJsonBody(req)
         .then((body) => {
-          const groupSize = clampInt(body.groupSize, 1, 1, 20);
           const idx = venues.findIndex((v) => v.id === venueId);
           if (idx === -1) {
             sendJson(res, 404, { error: `Locația ${venueId} nu a fost găsită.` });
             return;
           }
-          const current = venues[idx];
-          const updated: LiveVenue = {
-            ...current,
-            virtualQueue: Math.max(0, current.virtualQueue - groupSize),
-            updatedAtMs: Date.now(),
-          };
+          const updated = applyQueueLeave(venues[idx], body.groupSize, Date.now());
           venues = venues.map((v, i) => (i === idx ? updated : v));
           version += 1;
           broadcast();
@@ -202,52 +190,7 @@ export function createLiveVenuesMiddleware(): {
             sendJson(res, 404, { error: `Locația ${venueId} nu a fost găsită.` });
             return;
           }
-          const prev = venues[idx];
-          const nextCapacity =
-            patch.batchCapacity !== undefined
-              ? clampInt(patch.batchCapacity, prev.batchCapacity, 1, 60)
-              : prev.batchCapacity;
-          const nextAvailable =
-            patch.availableSpotsNow !== undefined
-              ? clampInt(patch.availableSpotsNow, prev.availableSpotsNow, 0, nextCapacity)
-              : Math.min(prev.availableSpotsNow, nextCapacity);
-
-          const updated: LiveVenue = {
-            ...prev,
-            isLive: patch.isLive !== undefined ? Boolean(patch.isLive) : prev.isLive,
-            serviceMode:
-              patch.serviceMode === 'PARALLEL_STATIONS' ||
-              patch.serviceMode === 'BATCH_SESSION'
-                ? patch.serviceMode
-                : prev.serviceMode,
-            activeStations:
-              patch.activeStations !== undefined
-                ? clampInt(patch.activeStations, prev.activeStations, 1, 40)
-                : prev.activeStations,
-            groupOrderTogether:
-              patch.groupOrderTogether !== undefined
-                ? Boolean(patch.groupOrderTogether)
-                : prev.groupOrderTogether,
-            batchCapacity: nextCapacity,
-            availableSpotsNow: nextAvailable,
-            physicalQueue:
-              patch.physicalQueue !== undefined
-                ? clampInt(patch.physicalQueue, prev.physicalQueue, 0, 500)
-                : prev.physicalQueue,
-            virtualQueue:
-              patch.virtualQueue !== undefined
-                ? clampInt(patch.virtualQueue, prev.virtualQueue, 0, 500)
-                : prev.virtualQueue,
-            serviceMinutes:
-              patch.serviceMinutes !== undefined
-                ? clampInt(patch.serviceMinutes, prev.serviceMinutes, 1, 90)
-                : prev.serviceMinutes,
-            dwellMinutes:
-              patch.dwellMinutes !== undefined
-                ? clampInt(patch.dwellMinutes, prev.dwellMinutes, 0, 120)
-                : prev.dwellMinutes,
-            updatedAtMs: Date.now(),
-          };
+          const updated = applyVenuePatch(venues[idx], patch, Date.now());
 
           venues = venues.map((v, i) => (i === idx ? updated : v));
           version += 1;

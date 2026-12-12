@@ -30,6 +30,8 @@ let pollTimer: number | null = null;
 let broadcastChannel: BroadcastChannel | null = null;
 let lastReceivedMs = 0;
 let activeSubscribers = 0;
+let transportMode: 'unknown' | 'sse' | 'poll' = 'unknown';
+let onVisibilityOrFocus: (() => void) | null = null;
 
 function notify(): void {
   for (const listener of listeners) {
@@ -37,7 +39,18 @@ function notify(): void {
   }
 }
 
-function applySnapshot(snapshot: LiveVenuesSnapshot, broadcastLocal = false): void {
+function closeEventSource(): void {
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
+}
+
+function applySnapshot(
+  snapshot: LiveVenuesSnapshot,
+  broadcastLocal = false,
+  markConnected = false,
+): void {
   if (!snapshot || !Array.isArray(snapshot.venues)) return;
   // Accept newer version or version reset (e.g. server restart)
   if (
@@ -45,6 +58,10 @@ function applySnapshot(snapshot: LiveVenuesSnapshot, broadcastLocal = false): vo
     snapshot.version < storeState.version &&
     snapshot.serverNowMs < lastReceivedMs
   ) {
+    if (markConnected && !storeState.connected) {
+      storeState = { ...storeState, connected: true, error: null };
+      notify();
+    }
     return;
   }
   lastReceivedMs = Date.now();
@@ -52,6 +69,7 @@ function applySnapshot(snapshot: LiveVenuesSnapshot, broadcastLocal = false): vo
     ...storeState,
     venues: snapshot.venues,
     version: snapshot.version,
+    connected: markConnected ? true : storeState.connected,
     hydrated: true,
     error: null,
   };
@@ -66,6 +84,48 @@ function applySnapshot(snapshot: LiveVenuesSnapshot, broadcastLocal = false): vo
   }
 }
 
+function ensureEventSource(): void {
+  if (
+    typeof window === 'undefined' ||
+    typeof EventSource === 'undefined' ||
+    activeSubscribers === 0 ||
+    transportMode === 'poll' ||
+    eventSource
+  ) {
+    return;
+  }
+
+  const es = new EventSource('/api/venues/stream');
+  eventSource = es;
+
+  const handleFrame = (ev: MessageEvent<string>) => {
+    if (!ev.data) return;
+    try {
+      const parsed = JSON.parse(ev.data) as LiveVenuesSnapshot;
+      if (parsed && Array.isArray(parsed.venues)) {
+        applySnapshot(parsed, false, true);
+      }
+    } catch {
+      // Ignore heartbeat/non-JSON frames
+    }
+  };
+
+  es.onopen = () => {
+    storeState = { ...storeState, connected: true, error: null };
+    notify();
+  };
+  es.addEventListener('venues', handleFrame as EventListener);
+  es.onmessage = handleFrame;
+  es.onerror = () => {
+    if (transportMode === 'poll') {
+      closeEventSource();
+      return;
+    }
+    storeState = { ...storeState, connected: false };
+    notify();
+  };
+}
+
 async function fetchSnapshotNow(): Promise<void> {
   try {
     const res = await fetch('/api/venues', {
@@ -76,13 +136,29 @@ async function fetchSnapshotNow(): Promise<void> {
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
+
+    const realtimeMode = res.headers.get('X-SetRoute-Realtime');
     const data = (await res.json()) as LiveVenuesSnapshot;
-    applySnapshot(data, false);
+
+    if (realtimeMode === 'poll') {
+      transportMode = 'poll';
+      closeEventSource();
+    } else if (transportMode === 'unknown') {
+      transportMode = 'sse';
+      ensureEventSource();
+    }
+
+    applySnapshot(data, false, true);
   } catch (err) {
+    const sseOpen =
+      eventSource !== null && eventSource.readyState === EventSource.OPEN;
     storeState = {
       ...storeState,
+      connected: sseOpen,
       error:
-        err instanceof Error ? err.message : 'Eroare la sincronizarea datelor live.',
+        err instanceof Error
+          ? err.message
+          : 'Eroare la sincronizarea datelor live.',
     };
     notify();
   }
@@ -101,7 +177,7 @@ function startTransport(): void {
           snapshot?: LiveVenuesSnapshot;
         };
         if (msg?.type === 'VENUES_SNAPSHOT' && msg.snapshot) {
-          applySnapshot(msg.snapshot, false);
+          applySnapshot(msg.snapshot, false, true);
         }
       };
     } catch {
@@ -109,50 +185,38 @@ function startTransport(): void {
     }
   }
 
-  if (!eventSource && typeof EventSource !== 'undefined') {
-    const es = new EventSource('/api/venues/stream');
-    eventSource = es;
-
-    const handleFrame = (ev: MessageEvent<string>) => {
-      if (!ev.data) return;
-      try {
-        const parsed = JSON.parse(ev.data) as LiveVenuesSnapshot;
-        if (parsed && Array.isArray(parsed.venues)) {
-          storeState = { ...storeState, connected: true, error: null };
-          applySnapshot(parsed, false);
-        }
-      } catch {
-        // Ignore heartbeat/non-JSON frames
-      }
-    };
-
-    es.onopen = () => {
-      storeState = { ...storeState, connected: true, error: null };
-      notify();
-    };
-    es.addEventListener('venues', handleFrame as EventListener);
-    es.onmessage = handleFrame;
-    es.onerror = () => {
-      storeState = { ...storeState, connected: false };
-      notify();
-    };
-  }
-
-  // Resilient 2-second fallback poll so rankings & search stay live even behind aggressive proxies
+  // Resilient 2-second poll so rankings & search stay live on Vercel serverless and behind proxies
   if (pollTimer === null) {
     pollTimer = window.setInterval(() => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden'
+      ) {
+        return;
+      }
       if (Date.now() - lastReceivedMs >= 1800) {
         void fetchSnapshotNow();
       }
     }, 2000);
   }
+
+  if (!onVisibilityOrFocus) {
+    onVisibilityOrFocus = () => {
+      if (
+        typeof document === 'undefined' ||
+        document.visibilityState === 'visible'
+      ) {
+        void fetchSnapshotNow();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
+  }
 }
 
 function stopTransport(): void {
-  if (eventSource) {
-    eventSource.close();
-    eventSource = null;
-  }
+  closeEventSource();
+  transportMode = 'unknown';
   if (pollTimer !== null) {
     window.clearInterval(pollTimer);
     pollTimer = null;
@@ -160,6 +224,11 @@ function stopTransport(): void {
   if (broadcastChannel) {
     broadcastChannel.close();
     broadcastChannel = null;
+  }
+  if (onVisibilityOrFocus) {
+    document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+    window.removeEventListener('focus', onVisibilityOrFocus);
+    onVisibilityOrFocus = null;
   }
 }
 
@@ -209,7 +278,7 @@ export async function patchLiveVenue(
     venue: LiveVenue;
     snapshot: LiveVenuesSnapshot;
   };
-  applySnapshot(data.snapshot, true);
+  applySnapshot(data.snapshot, true, true);
   return data;
 }
 
@@ -233,7 +302,7 @@ export async function joinVenueQueue(
     venue: LiveVenue;
     snapshot: LiveVenuesSnapshot;
   };
-  applySnapshot(data.snapshot, true);
+  applySnapshot(data.snapshot, true, true);
   return data;
 }
 
@@ -257,7 +326,7 @@ export async function leaveVenueQueue(
     venue: LiveVenue;
     snapshot: LiveVenuesSnapshot;
   };
-  applySnapshot(data.snapshot, true);
+  applySnapshot(data.snapshot, true, true);
   return data;
 }
 
@@ -270,6 +339,6 @@ export async function resetAllLiveVenues(): Promise<LiveVenuesSnapshot> {
     throw new Error(`Resetarea a eșuat (${res.status})`);
   }
   const snapshot = (await res.json()) as LiveVenuesSnapshot;
-  applySnapshot(snapshot, true);
+  applySnapshot(snapshot, true, true);
   return snapshot;
 }

@@ -18,7 +18,9 @@
   "include": [
     "vite.config.ts",
     "viteLiveVenuesPlugin.ts",
+    "api/**/*.ts",
     "src/data/mockLineup.ts",
-    "src/data/mockVenues.ts"
+    "src/data/mockVenues.ts",
+    "src/lib/liveVenuesStore.ts"
   ]
 }

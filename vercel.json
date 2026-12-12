@@ -1,7 +1,29 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["fra1"],
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/api/venues/stream",
+      "destination": "/api/venues?action=stream"
+    },
+    {
+      "source": "/api/venues/reset-all",
+      "destination": "/api/venues?action=reset-all"
+    },
+    {
+      "source": "/api/venues/:id/join-queue",
+      "destination": "/api/venues?id=:id&action=join-queue"
+    },
+    {
+      "source": "/api/venues/:id/leave-queue",
+      "destination": "/api/venues?id=:id&action=leave-queue"
+    },
+    {
+      "source": "/api/venues/:id",
+      "destination": "/api/venues?id=:id"
+    },
+    {
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
   ]
