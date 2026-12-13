@@ -10,7 +10,7 @@ function normalizePathname(pathname: string): string {
 
 export function App() {
   const [pathname, setPathname] = useState<string>(() =>
-    typeof window !== 'undefined' ? normalizePathname(window.location.pathname) : '/app',
+    typeof window !== 'undefined' ? normalizePathname(window.location.pathname) : '/qr',
   );
 
   useEffect(() => {
@@ -23,7 +23,7 @@ export function App() {
   }, []);
 
   if (pathname === '/organizer') return <Organizer />;
-  if (pathname === '/qr') {
+  if (pathname === '/' || pathname === '/qr') {
     return <EntryQrPage />;
   }
 
@@ -31,7 +31,7 @@ export function App() {
     return <StaffDashboardPage />;
   }
 
-  // Root `/` and `/app` render the mobile-first client flow
+  // `/app` renders the mobile-first client flow
   return <LineupOnboardingPage />;
 }
 

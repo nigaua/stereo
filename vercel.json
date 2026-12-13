@@ -6,6 +6,13 @@
       "maxDuration": 60
     }
   },
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/qr",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/festival/stream",
