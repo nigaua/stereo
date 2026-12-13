@@ -4,23 +4,31 @@
   "rewrites": [
     {
       "source": "/api/venues/stream",
-      "destination": "/api/venues?action=stream"
+      "destination": "/api/venues?apiPath=/api/venues/stream"
     },
     {
-      "source": "/api/venues/reset-all",
-      "destination": "/api/venues?action=reset-all"
+      "source": "/api/venues/:path*",
+      "destination": "/api/venues?apiPath=/api/venues/:path*"
     },
     {
-      "source": "/api/venues/:id/join-queue",
-      "destination": "/api/venues?id=:id&action=join-queue"
+      "source": "/api/routes",
+      "destination": "/api/venues?apiPath=/api/routes"
     },
     {
-      "source": "/api/venues/:id/leave-queue",
-      "destination": "/api/venues?id=:id&action=leave-queue"
+      "source": "/api/routes/:path*",
+      "destination": "/api/venues?apiPath=/api/routes/:path*"
     },
     {
-      "source": "/api/venues/:id",
-      "destination": "/api/venues?id=:id"
+      "source": "/api/slots/:path*",
+      "destination": "/api/venues?apiPath=/api/slots/:path*"
+    },
+    {
+      "source": "/api/swaps/:path*",
+      "destination": "/api/venues?apiPath=/api/swaps/:path*"
+    },
+    {
+      "source": "/api/checkin",
+      "destination": "/api/venues?apiPath=/api/checkin"
     },
     {
       "source": "/((?!api/).*)",

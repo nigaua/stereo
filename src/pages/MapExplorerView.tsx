@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
 import { ArrowRight, Plus, QrCode, Search, X } from 'lucide-react';
+import type { ArtistSet } from '@/data/mockLineup';
 import {
   CATEGORY_META,
   CATEGORY_ORDER,
   ENTRY_QR_ANCHOR,
+  getZoneAnchor,
   STAGE_ANCHORS,
   type LiveVenue,
   type MapAnchorPoint,
@@ -13,18 +15,18 @@ import {
   type VenueCategoryFilter,
 } from '@/data/mockVenues';
 import {
-  joinVenueQueue,
-  leaveVenueQueue,
+  cancelActiveRoute,
+  createActiveRoute,
   useLiveVenues,
 } from '@/hooks/useLiveVenues';
 import {
-  buildRoutePassCode,
   evaluateChainedRoute,
   rankCandidateVenues,
   type ActiveWindowContext,
 } from '@/utils/routeCalculator';
 import { FestivalMap3DView } from '@/components/map/FestivalMap3DView';
 import { VenueRankingCard } from '@/components/VenueRankingCard';
+import { SlottedVenueCard } from '@/components/SlottedVenueCard';
 import { BubbleText, FlipNumber } from '@/components/brand/Brand';
 import { MaskingTape, PaperBurst } from '@/components/brand/PaperEffects';
 import {
@@ -43,22 +45,46 @@ import { useBrandMotion } from '@/design/motion';
 import { cn } from '@/lib/cn';
 
 export interface MapExplorerViewProps {
+  clientId: string;
   windowContext: ActiveWindowContext | null;
+  selectedArtists: readonly ArtistSet[];
   groupSize: number;
   concertBufferMinutes: number;
+  initialFocusVenueId?: string | null;
+  onOpenMyPasses: () => void;
   onBack: () => void;
 }
 
+function normalizeSearch(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
 export function MapExplorerView({
+  clientId,
   windowContext,
+  selectedArtists,
   groupSize,
   concertBufferMinutes,
+  initialFocusVenueId = null,
+  onOpenMyPasses,
   onBack,
 }: MapExplorerViewProps) {
   const motionKit = useBrandMotion();
-  const { venues, connected } = useLiveVenues();
+  const {
+    venues,
+    festivalClockMinutes,
+    occupiedSlotIds,
+    lockedSwapSlotIds,
+    myRoutes,
+    mySlotBookings,
+    myStandbyRequests,
+    connected,
+  } = useLiveVenues({ role: 'client', clientId });
 
-  // Category-first UX: null means user hasn't picked a category/search yet
   const [selectedCategory, setSelectedCategory] =
     useState<VenueCategoryFilter | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -67,59 +93,110 @@ export function MapExplorerView({
   // Strictly default to Intrarea Principală (QR Scan), with optional toggle to previous concert stage
   const [usePreviousStageStart, setUsePreviousStageStart] = useState(false);
 
-  // Multi-stop chained route IDs
-  const [chainedStopIds, setChainedStopIds] = useState<string[]>([]);
+  // Draft multi-stop chained route IDs (before confirmation)
+  const [draftStopIds, setDraftStopIds] = useState<string[]>([]);
   const [previewVenueId, setPreviewVenueId] = useState<string | null>(null);
 
-  // Confirmed route (when client taps "Pornește ruta" and increments virtualQueue +G on server)
-  const [confirmedStopIds, setConfirmedStopIds] = useState<string[] | null>(null);
   const [submittingRoute, setSubmittingRoute] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [qrExpanded, setQrExpanded] = useState(true);
   const [routeBurstCount, setRouteBurstCount] = useState(0);
 
+  const occupiedSlotSet = useMemo(() => new Set(occupiedSlotIds), [occupiedSlotIds]);
+  const lockedSwapSlotSet = useMemo(() => new Set(lockedSwapSlotIds), [lockedSwapSlotIds]);
+
+  // Bind confirmed continuous route directly to server-authoritative active route for this clientId
+  const activeConfirmedRoute = useMemo(() => {
+    const active = myRoutes.filter((r) => r.status === 'ACTIVE');
+    if (active.length === 0) return null;
+    if (windowContext) {
+      return (
+        active.find((r) => r.windowId === windowContext.id) ??
+        active[active.length - 1]
+      );
+    }
+    return active[active.length - 1];
+  }, [myRoutes, windowContext]);
+
+  // Focus a specific venue when navigated from "Harta 3D" button on a pass or committed swap
+  useEffect(() => {
+    if (!initialFocusVenueId) return;
+    const target = venues.find((v) => v.id === initialFocusVenueId);
+    if (!target) return;
+    setSelectedCategory(target.category);
+    setPickingAnotherStop(false);
+    setPreviewVenueId(target.id);
+  }, [initialFocusVenueId, venues]);
+
   const initialOrigin: MapAnchorPoint = useMemo(() => {
+    if (activeConfirmedRoute) {
+      return getZoneAnchor(activeConfirmedRoute.originId);
+    }
     if (usePreviousStageStart && windowContext) {
       return STAGE_ANCHORS[windowContext.fromStage];
     }
     return ENTRY_QR_ANCHOR;
-  }, [usePreviousStageStart, windowContext]);
+  }, [activeConfirmedRoute, usePreviousStageStart, windowContext]);
 
-  // Resolve live venue objects for current chained stops so SSE updates recalculate chain live
-  // (excluding our own +groupSize contribution once confirmed so we don't wait behind ourselves)
+  const effectiveStopIds = useMemo(
+    () =>
+      activeConfirmedRoute
+        ? activeConfirmedRoute.stops.map((s) => s.venueId)
+        : draftStopIds,
+    [activeConfirmedRoute, draftStopIds],
+  );
+
+  // Resolve live venue objects for chained stops so SSE updates & Smart Reroutes recalculate live
+  // (excluding our own +groupSize on EN_ROUTE stops once confirmed so we don't wait behind ourselves)
   const chainedStops: LiveVenue[] = useMemo(() => {
     const byId = new Map(venues.map((v) => [v.id, v]));
-    const confirmedSet = new Set(confirmedStopIds ?? []);
-    return chainedStopIds
+    const enRouteConfirmedSet = new Set(
+      activeConfirmedRoute
+        ? activeConfirmedRoute.stops
+            .filter((s) => s.status === 'EN_ROUTE')
+            .map((s) => s.venueId)
+        : [],
+    );
+    const activeGroup = activeConfirmedRoute?.groupSize ?? groupSize;
+
+    return effectiveStopIds
       .map((id) => byId.get(id))
       .filter((v): v is LiveVenue => Boolean(v))
       .map((v) =>
-        confirmedSet.has(v.id)
-          ? { ...v, virtualQueue: Math.max(0, v.virtualQueue - groupSize) }
+        enRouteConfirmedSet.has(v.id)
+          ? { ...v, virtualQueue: Math.max(0, v.virtualQueue - activeGroup) }
           : v,
       );
-  }, [venues, chainedStopIds, confirmedStopIds, groupSize]);
+  }, [venues, effectiveStopIds, activeConfirmedRoute, groupSize]);
+
+  const effectiveGroupSize = activeConfirmedRoute?.groupSize ?? groupSize;
 
   const chainSummary = useMemo(
     () =>
       evaluateChainedRoute({
         initialOrigin,
         stops: chainedStops,
-        groupSize,
+        groupSize: effectiveGroupSize,
         windowContext,
       }),
-    [initialOrigin, chainedStops, groupSize, windowContext],
+    [initialOrigin, chainedStops, effectiveGroupSize, windowContext],
   );
 
-  const excludeVenueIds = useMemo(() => new Set(chainedStopIds), [chainedStopIds]);
+  const excludeVenueIds = useMemo(() => new Set(effectiveStopIds), [effectiveStopIds]);
 
   const hasActiveIntent = selectedCategory !== null || searchQuery.trim().length > 0;
   const effectiveCategory: VenueCategoryFilter = selectedCategory ?? 'all';
 
+  // Continuous (queue/batch) venues ranked by fastest arrival at next concert
+  const continuousVenues = useMemo(
+    () => venues.filter((v) => v.serviceMode !== 'TIME_SLOTS'),
+    [venues],
+  );
+
   const rankedResult = useMemo(
     () =>
       rankCandidateVenues({
-        venues,
+        venues: continuousVenues,
         currentOriginCoords: chainSummary.currentOriginCoords,
         groupSize,
         category: effectiveCategory,
@@ -129,7 +206,7 @@ export function MapExplorerView({
         nextConcertStage: windowContext?.toStage ?? null,
       }),
     [
-      venues,
+      continuousVenues,
       chainSummary.currentOriginCoords,
       chainSummary.remainingBudgetForNextStop,
       groupSize,
@@ -140,21 +217,52 @@ export function MapExplorerView({
     ],
   );
 
-  const allCandidates = useMemo(
+  // Live TIME_SLOTS venues matching active category/search
+  const matchingSlottedVenues = useMemo(() => {
+    const query = normalizeSearch(searchQuery);
+    return venues.filter((v) => {
+      if (v.serviceMode !== 'TIME_SLOTS') return false;
+      if (effectiveCategory !== 'all' && v.category !== effectiveCategory) return false;
+      if (!query) return true;
+      const meta = CATEGORY_META[v.category];
+      const hay = normalizeSearch(
+        `${v.name} ${v.tagline} ${meta.labelRo} ${meta.shortLabel} ${v.category} slot rezervare`,
+      );
+      return hay.includes(query);
+    });
+  }, [venues, effectiveCategory, searchQuery]);
+
+  const liveSlottedVenues = useMemo(
+    () => matchingSlottedVenues.filter((v) => v.isLive),
+    [matchingSlottedVenues],
+  );
+  const offlineSlottedCount = matchingSlottedVenues.length - liveSlottedVenues.length;
+  const totalOfflineCount = rankedResult.offlineCount + offlineSlottedCount;
+
+  const allContinuousCandidates = useMemo(
     () => [...rankedResult.feasible, ...rankedResult.infeasible],
     [rankedResult.feasible, rankedResult.infeasible],
   );
 
-  // Auto-select top candidate for map route preview when intent is active
+  const totalLiveMatchingCount =
+    allContinuousCandidates.length + liveSlottedVenues.length;
+
+  // Auto-select top candidate for map preview when intent is active
   useEffect(() => {
     if (!hasActiveIntent) {
       setPreviewVenueId(null);
       return;
     }
-    if (!previewVenueId || !allCandidates.some((c) => c.venue.id === previewVenueId)) {
-      setPreviewVenueId(allCandidates[0]?.venue.id ?? null);
+    const validIds = new Set([
+      ...allContinuousCandidates.map((c) => c.venue.id),
+      ...liveSlottedVenues.map((v) => v.id),
+    ]);
+    if (!previewVenueId || !validIds.has(previewVenueId)) {
+      setPreviewVenueId(
+        allContinuousCandidates[0]?.venue.id ?? liveSlottedVenues[0]?.id ?? null,
+      );
     }
-  }, [hasActiveIntent, allCandidates, previewVenueId]);
+  }, [hasActiveIntent, allContinuousCandidates, liveSlottedVenues, previewVenueId]);
 
   const liveCountsByCategory = useMemo(() => {
     const counts: Record<VenueCategory, number> = {
@@ -180,7 +288,7 @@ export function MapExplorerView({
   const handleSelectFromMap = (venueId: string) => {
     const target = venues.find((v) => v.id === venueId);
     if (!target || !target.isLive) return;
-    if (chainedStopIds.includes(venueId)) return;
+    if (effectiveStopIds.includes(venueId)) return;
 
     if (
       selectedCategory === null ||
@@ -198,8 +306,8 @@ export function MapExplorerView({
   };
 
   const handleAddStop = (venueId: string) => {
-    if (confirmedStopIds) return;
-    setChainedStopIds((prev) => (prev.includes(venueId) ? prev : [...prev, venueId]));
+    if (activeConfirmedRoute) return;
+    setDraftStopIds((prev) => (prev.includes(venueId) ? prev : [...prev, venueId]));
     setPreviewVenueId(null);
     setSearchQuery('');
     setSelectedCategory(null);
@@ -209,8 +317,8 @@ export function MapExplorerView({
   };
 
   const handleRemoveStop = (venueId: string) => {
-    if (confirmedStopIds) return;
-    setChainedStopIds((prev) => prev.filter((id) => id !== venueId));
+    if (activeConfirmedRoute) return;
+    setDraftStopIds((prev) => prev.filter((id) => id !== venueId));
   };
 
   const handleStartAnotherStop = () => {
@@ -220,14 +328,22 @@ export function MapExplorerView({
   };
 
   const handleConfirmRoute = async () => {
-    if (chainedStops.length === 0 || submittingRoute) return;
+    if (chainedStops.length === 0 || submittingRoute || activeConfirmedRoute) return;
     setSubmittingRoute(true);
     setRouteError(null);
     try {
-      for (const stop of chainedStops) {
-        await joinVenueQueue(stop.id, groupSize);
-      }
-      setConfirmedStopIds(chainedStops.map((s) => s.id));
+      await createActiveRoute({
+        clientId,
+        groupSize,
+        stopVenueIds: chainedStops.map((s) => s.id),
+        originId: initialOrigin.id,
+        nextStage: windowContext?.toStage ?? null,
+        usableBudgetMinutes: windowContext?.usableBudgetMinutes ?? null,
+        windowId: windowContext?.id ?? null,
+        windowStartHHMM: windowContext?.startHHMM ?? null,
+        targetArrivalHHMM: windowContext?.targetArrivalHHMM ?? null,
+      });
+      setDraftStopIds([]);
       setQrExpanded(true);
       setRouteBurstCount((c) => c + 1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -241,14 +357,12 @@ export function MapExplorerView({
   };
 
   const handleCancelConfirmedRoute = async () => {
-    if (!confirmedStopIds || submittingRoute) return;
+    if (!activeConfirmedRoute || submittingRoute) return;
     setSubmittingRoute(true);
     setRouteError(null);
     try {
-      for (const stopId of confirmedStopIds) {
-        await leaveVenueQueue(stopId, groupSize);
-      }
-      setConfirmedStopIds(null);
+      await cancelActiveRoute(activeConfirmedRoute.passCode, clientId);
+      setDraftStopIds([]);
     } catch (err) {
       setRouteError(
         err instanceof Error ? err.message : 'Nu am putut elibera coada virtuală.',
@@ -259,15 +373,42 @@ export function MapExplorerView({
   };
 
   const showCategoryIntentPicker =
-    !confirmedStopIds &&
+    !activeConfirmedRoute &&
     (!hasActiveIntent || pickingAnotherStop) &&
     (chainedStops.length === 0 || pickingAnotherStop);
 
-  const showRankings = !confirmedStopIds && hasActiveIntent && !pickingAnotherStop;
-
-  const passCode = useMemo(() => buildRoutePassCode(chainedStops), [chainedStops]);
+  const showRankings =
+    !activeConfirmedRoute && hasActiveIntent && !pickingAnotherStop;
 
   const totalLive = venues.filter((v) => v.isLive && !excludeVenueIds.has(v.id)).length;
+
+  // Include previewed slotted venue as a lightweight map candidate so 3D route ribbon draws to it!
+  const mapCandidates = useMemo(() => {
+    if (!showRankings) return [];
+    const base = [...allContinuousCandidates];
+    for (const sv of liveSlottedVenues) {
+      if (base.some((c) => c.venue.id === sv.id)) continue;
+      base.push({
+        venue: sv,
+        rank: base.length + 1,
+        walkToVenueMinutes: 0,
+        timing: {
+          totalQueuePeople: 0,
+          queueWaitMinutes: 0,
+          groupServiceMinutes: sv.slotDurationMinutes,
+          dwellMinutes: 0,
+          venueStayMinutes: sv.slotDurationMinutes,
+          waitBeforeServiceMinutes: 0,
+        },
+        walkToConcertMinutes: 0,
+        legAndOnwardTotal: sv.slotDurationMinutes,
+        legFinishMinutes: sv.slotDurationMinutes,
+        fitsInBudget: true,
+        reserveLeftMinutes: null,
+      });
+    }
+    return base;
+  }, [showRankings, allContinuousCandidates, liveSlottedVenues]);
 
   return (
     <motion.div
@@ -317,7 +458,7 @@ export function MapExplorerView({
             </span>
           )}
 
-          {windowContext && !confirmedStopIds ? (
+          {windowContext && !activeConfirmedRoute ? (
             <button
               type="button"
               id="toggle-start-anchor-btn"
@@ -332,7 +473,7 @@ export function MapExplorerView({
             </button>
           ) : (
             <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border-2 border-ink bg-paper px-3 text-[13px] font-bold text-ink">
-              <IconUsers size={14} className="text-ultramarine" /> {groupSize} ·{' '}
+              <IconUsers size={14} className="text-ultramarine" /> {effectiveGroupSize} ·{' '}
               <IconPin size={14} className="text-pink-deep" /> {initialOrigin.shortLabel}
             </span>
           )}
@@ -345,18 +486,18 @@ export function MapExplorerView({
         <MaskingTape rotate={8} className="absolute -top-2.5 right-5 z-20 w-20" />
         <FestivalMap3DView
           allVenues={venues}
-          candidateOptions={showRankings ? allCandidates : []}
+          candidateOptions={mapCandidates}
           activeCategory={showRankings ? effectiveCategory : null}
           startPoint={initialOrigin}
           chainedStops={chainedStops}
           previewVenueId={showRankings ? previewVenueId : null}
-          routeConfirmed={Boolean(confirmedStopIds)}
+          routeConfirmed={Boolean(activeConfirmedRoute)}
           windowContext={windowContext}
           onSelectVenue={handleSelectFromMap}
         />
       </div>
 
-      {/* 3. Itinerary road (when >= 1 stop added) */}
+      {/* 3. Itinerary road (when >= 1 stop added or active confirmed route exists) */}
       <AnimatePresence>
         {chainedStops.length > 0 ? (
           <motion.section
@@ -367,7 +508,7 @@ export function MapExplorerView({
             transition={motionKit.slap}
             className={cn(
               'sticker relative mt-5 space-y-4 p-4 text-ink',
-              confirmedStopIds
+              activeConfirmedRoute
                 ? 'bg-arrow-soft'
                 : !chainSummary.fitsInBudget
                   ? 'bg-pink-soft'
@@ -377,8 +518,8 @@ export function MapExplorerView({
             <PaperBurst trigger={routeBurstCount} />
             <div>
               <p className="text-[13px] font-extrabold tracking-[0.08em] uppercase">
-                {confirmedStopIds
-                  ? `Rută pornită · Queue virtual rezervat (+${groupSize} pers.)`
+                {activeConfirmedRoute
+                  ? `Rută activă #${activeConfirmedRoute.passCode} · Queue virtual (+${activeConfirmedRoute.groupSize} pers.)`
                   : `Ruta ta (${chainedStops.length} ${chainedStops.length === 1 ? 'oprire' : 'opriri'})`}
               </p>
               <p className="mt-1 font-mono text-[14px] font-bold tabular-nums">
@@ -403,35 +544,42 @@ export function MapExplorerView({
                   <IconPin size={14} /> {initialOrigin.shortLabel}
                 </span>
               </li>
-              {chainSummary.stops.map((st) => (
-                <motion.li
-                  key={st.venue.id}
-                  layout={!motionKit.reduced}
-                  {...motionKit.slapIn}
-                  transition={motionKit.slap}
-                  className="relative"
-                >
-                  <span className="inline-flex max-w-full items-center gap-2 rounded-[10px] bg-pink px-2.5 py-1.5 text-[14px] font-extrabold text-ink ring-[2px] ring-ink">
-                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink font-mono text-[12px] font-bold text-pink">
-                      {st.stopIndex}
+              {chainSummary.stops.map((st) => {
+                const confirmedStop = activeConfirmedRoute?.stops.find(
+                  (s) => s.venueId === st.venue.id,
+                );
+                return (
+                  <motion.li
+                    key={st.venue.id}
+                    layout={!motionKit.reduced}
+                    {...motionKit.slapIn}
+                    transition={motionKit.slap}
+                    className="relative"
+                  >
+                    <span className="inline-flex max-w-full items-center gap-2 rounded-[10px] bg-pink px-2.5 py-1.5 text-[14px] font-extrabold text-ink ring-[2px] ring-ink">
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink font-mono text-[12px] font-bold text-pink">
+                        {st.stopIndex}
+                      </span>
+                      <span className="truncate">{st.venue.name}</span>
+                      <span className="shrink-0 font-mono text-[12px] font-bold tabular-nums">
+                        {confirmedStop?.status === 'CHECKED_IN'
+                          ? `Validat (${confirmedStop.verifiedCount})`
+                          : `${st.legDurationMinutes}m`}
+                      </span>
+                      {!activeConfirmedRoute ? (
+                        <button
+                          type="button"
+                          aria-label={`Elimină ${st.venue.name}`}
+                          onClick={() => handleRemoveStop(st.venue.id)}
+                          className="-mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full hover:bg-ink/15 cursor-pointer"
+                        >
+                          <X className="h-4 w-4" strokeWidth={3} />
+                        </button>
+                      ) : null}
                     </span>
-                    <span className="truncate">{st.venue.name}</span>
-                    <span className="shrink-0 font-mono text-[12px] font-bold tabular-nums">
-                      {st.legDurationMinutes}m
-                    </span>
-                    {!confirmedStopIds ? (
-                      <button
-                        type="button"
-                        aria-label={`Elimină ${st.venue.name}`}
-                        onClick={() => handleRemoveStop(st.venue.id)}
-                        className="-mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full hover:bg-ink/15 cursor-pointer"
-                      >
-                        <X className="h-4 w-4" strokeWidth={3} />
-                      </button>
-                    ) : null}
-                  </span>
-                </motion.li>
-              ))}
+                  </motion.li>
+                );
+              })}
               {windowContext ? (
                 <li className="relative">
                   <span className="inline-flex items-center gap-1.5 rounded-[8px] bg-ink px-2.5 py-1.5 font-mono text-[13px] font-bold text-arrow tabular-nums">
@@ -441,7 +589,7 @@ export function MapExplorerView({
               ) : null}
             </ol>
 
-            {!chainSummary.fitsInBudget && windowContext ? (
+            {!chainSummary.fitsInBudget && windowContext && !activeConfirmedRoute ? (
               <div role="alert" className="flex items-start gap-2 rounded-[10px] border-2 border-ink bg-pink-deep px-3 py-2.5 text-[14px] font-bold text-paper">
                 <IconStop size={18} className="mt-0.5 shrink-0" />
                 Cozile live s-au mărit și ruta depășește acum ținta ta la {windowContext.toStage}.
@@ -456,7 +604,7 @@ export function MapExplorerView({
               </div>
             ) : null}
 
-            {confirmedStopIds ? (
+            {activeConfirmedRoute ? (
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <button
@@ -484,11 +632,12 @@ export function MapExplorerView({
                 <AnimatePresence initial={false}>
                   {qrExpanded ? (
                     <motion.div
-                      key="pass"
+                      key={activeConfirmedRoute.passCode}
                       initial={motionKit.reduced ? { opacity: 0 } : { opacity: 0, y: -22, scaleY: 0.88 }}
                       animate={{ opacity: 1, y: 0, scaleY: 1 }}
                       exit={{ opacity: 0, y: -12 }}
                       transition={motionKit.printOut}
+                      data-testid="confirmed-route-pass-card"
                       style={{ transformOrigin: '50% 0%' }}
                       className="overflow-hidden drop-shadow-[0_8px_16px_rgb(20_20_20/0.22)]"
                     >
@@ -502,16 +651,27 @@ export function MapExplorerView({
                         </div>
                         <div className="mt-3 flex items-center gap-4">
                           <div className="shrink-0 rounded-[8px] border-2 border-ink bg-white p-2">
-                            <QRCodeSVG value={passCode} size={84} bgColor="#FFFFFF" fgColor="#141414" level="M" />
+                            <QRCodeSVG
+                              value={activeConfirmedRoute.passCode}
+                              size={84}
+                              bgColor="#FFFFFF"
+                              fgColor="#141414"
+                              level="M"
+                            />
                           </div>
                           <div className="min-w-0">
                             <p className="font-mono text-[13px] font-bold text-ink">
-                              Multi-stop · {groupSize} pers.
+                              Multi-stop · {activeConfirmedRoute.groupSize} pers.
                             </p>
                             <p className="mt-1 text-[13px] leading-relaxed text-ink-2">
-                              Cod <strong className="font-mono text-ultramarine">{passCode}</strong>. Locațiile
-                              alese au primit instant <strong className="text-ink">+{groupSize}</strong> în
-                              queue-ul virtual.
+                              Cod unic{' '}
+                              <strong
+                                data-testid="confirmed-route-pass-code"
+                                className="font-mono text-ultramarine"
+                              >
+                                #{activeConfirmedRoute.passCode}
+                              </strong>
+                              . Arată-l la check-in la fiecare oprire.
                             </p>
                           </div>
                         </div>
@@ -537,7 +697,7 @@ export function MapExplorerView({
                 >
                   <span>
                     {submittingRoute
-                      ? 'Se trimite la locații...'
+                      ? 'Se emite cod unic...'
                       : `Pornește ruta (${chainedStops.length} ${chainedStops.length === 1 ? 'oprire' : 'opriri'})`}
                   </span>
                   <ArrowRight className="h-5 w-5" strokeWidth={3} />
@@ -568,7 +728,7 @@ export function MapExplorerView({
       </AnimatePresence>
 
       {/* 4. Live search */}
-      {!confirmedStopIds ? (
+      {!activeConfirmedRoute ? (
         <div className="mt-5">
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-4 h-5 w-5 -translate-y-1/2 text-ink/60" />
@@ -582,7 +742,7 @@ export function MapExplorerView({
                   setPickingAnotherStop(false);
                 }
               }}
-              placeholder="Caută burger, toaletă, roată, bar..."
+              placeholder="Caută burger, toaletă, video booth, bar..."
               aria-label="Caută locații live în festival"
               className="sticker min-h-[52px] w-full bg-paper pr-11 pl-12 text-[16px] font-semibold text-ink placeholder:text-ink/50 focus:outline-none focus-visible:outline-[3px] focus-visible:outline-ultramarine"
             />
@@ -693,7 +853,7 @@ export function MapExplorerView({
         </section>
       ) : null}
 
-      {/* 6. Category switcher + ranked results */}
+      {/* 6. Category switcher + slotted & ranked results */}
       {showRankings ? (
         <section className="mt-6 space-y-4">
           <div
@@ -743,29 +903,55 @@ export function MapExplorerView({
             <h2 className="text-[17px] leading-tight font-extrabold text-ink">
               {chainedStops.length > 0
                 ? `Oprirea #${chainedStops.length + 1} din ${chainSummary.currentOriginLabel}`
-                : 'Clasament live: cel mai rapid până la scenă'}
+                : 'Locații live: traseu, coadă și sloturi'}
             </h2>
             <span className="shrink-0 font-mono text-[12px] font-bold text-ink-2 tabular-nums">
-              {allCandidates.length} LIVE
+              {totalLiveMatchingCount} LIVE
             </span>
           </div>
 
-          {allCandidates.length === 0 ? (
+          {totalLiveMatchingCount === 0 ? (
             <div id="cold-start-empty-state" className="sticker space-y-2 bg-paper p-5 text-center text-ink">
               <p className="text-[16px] font-extrabold">
                 Niciun operator din categoria asta n-a introdus încă date live. Așteptăm
                 actualizări în timp real…
               </p>
               <p className="text-[14px] leading-relaxed text-ink-2">
-                Imediat ce un manager publică coada pe{' '}
+                Imediat ce un manager publică coada sau sloturile pe{' '}
                 <span className="font-mono font-bold text-ultramarine">/staff</span>, lista și
                 harta 3D se actualizează aici fără refresh.
               </p>
             </div>
           ) : null}
 
-          {allCandidates.length > 0 &&
+          {/* Slotted Venues (TIME_SLOTS mode — direct booking, standby & Smart Swap) */}
+          {liveSlottedVenues.length > 0 ? (
+            <div className="space-y-4">
+              {liveSlottedVenues.map((sv) => (
+                <SlottedVenueCard
+                  key={sv.id}
+                  venue={sv}
+                  clientId={clientId}
+                  groupSize={groupSize}
+                  concertBufferMinutes={concertBufferMinutes}
+                  festivalClockMinutes={festivalClockMinutes}
+                  windowContext={windowContext}
+                  selectedArtists={selectedArtists}
+                  occupiedSlotIds={occupiedSlotSet}
+                  lockedSwapSlotIds={lockedSwapSlotSet}
+                  mySlotBookings={mySlotBookings}
+                  myStandbyRequests={myStandbyRequests}
+                  selected={previewVenueId === sv.id}
+                  onSelect={setPreviewVenueId}
+                  onOpenMyPasses={onOpenMyPasses}
+                />
+              ))}
+            </div>
+          ) : null}
+
+          {allContinuousCandidates.length > 0 &&
           rankedResult.feasible.length === 0 &&
+          liveSlottedVenues.length === 0 &&
           chainedStops.length === 0 &&
           windowContext ? (
             <div id="faleza-fallback-banner" className="road-sign sign-blue halftone-overlay anim-wave-bob relative overflow-hidden space-y-1.5 p-4">
@@ -816,13 +1002,13 @@ export function MapExplorerView({
             </div>
           ) : null}
 
-          {rankedResult.offlineCount > 0 ? (
+          {totalOfflineCount > 0 ? (
             <p
               id="offline-venues-note"
               className="rounded-[12px] border-2 border-dashed border-ink/25 bg-paper px-3.5 py-3 text-center text-[13px] font-semibold text-ink-2"
             >
-              {rankedResult.offlineCount}{' '}
-              {rankedResult.offlineCount === 1
+              {totalOfflineCount}{' '}
+              {totalOfflineCount === 1
                 ? 'locație din această selecție nu a transmis încă date live'
                 : 'locații din această categorie nu au transmis încă date live'}
             </p>

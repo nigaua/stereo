@@ -1,7 +1,10 @@
 import type { FestivalStage } from '@/data/mockLineup';
 import {
   CATEGORY_META,
+  getWalkMinutesBetweenCoords,
+  getZoneAnchor,
   STAGE_ANCHORS,
+  type ActiveRoute,
   type LiveVenue,
   type MapAnchorPoint,
   type MapCoordinate,
@@ -14,6 +17,10 @@ export interface ActiveWindowContext {
   endHHMM: string;
   /** Target arrival time HH:MM at the next concert stage (start2 - buffer) */
   targetArrivalHHMM: string;
+  /** Chronological start minutes of the free window (end of preceding concert), when known */
+  startMinutes?: number;
+  /** Chronological target stage arrival minutes (start2 - buffer), when known */
+  targetArrivalMinutes?: number;
   /** Raw minutes between concert A end and concert B start */
   rawGapMinutes: number;
   /** Usable window budget W = (start2 - buffer) - end1 */
@@ -77,6 +84,16 @@ export interface ChainedRouteSummary {
   fitsInBudget: boolean;
 }
 
+export interface SmartRerouteSuggestion {
+  routePassCode: string;
+  oldVenue: LiveVenue;
+  newVenue: LiveVenue;
+  nextStage: FestivalStage;
+  delayMinutes: number;
+  newReserveMinutes: number;
+  minutesSaved: number;
+}
+
 /**
  * Deterministic festival walking duration in minutes (2 to 11 min between distinct points)
  * calibrated for NIBIRU's coastal grounds.
@@ -85,10 +102,7 @@ export function getWalkMinutes(
   from: MapCoordinate,
   to: MapCoordinate,
 ): number {
-  const distance = Math.hypot(to.x - from.x, to.y - from.y);
-  if (distance < 0.5) return 0;
-  const rawMinutes = Math.round(distance / 9);
-  return Math.max(2, Math.min(11, rawMinutes));
+  return getWalkMinutesBetweenCoords(from, to);
 }
 
 export function getStageWalkMinutes(
@@ -103,7 +117,7 @@ export function getStageWalkMinutes(
 }
 
 /**
- * Group-aware exact venue service timing formula supporting both:
+ * Group-aware exact venue service timing formula supporting:
  * 1) PARALLEL_STATIONS:
  *    - Free-station queue wait: floor((Q_phys + Q_app) / S) * T_serv (0 min whenever Q < S!)
  *    - Counter Group Order (groupOrderTogether = true, default for food/drinks/merch):
@@ -115,6 +129,8 @@ export function getStageWalkMinutes(
  * 2) BATCH_SESSION (Video Booth, Giant Wheel, VR):
  *    Calculates exact batches waited until G spots open (respecting availableSpotsNow L),
  *    plus ceil(G / C) * T_turn + T_dwell.
+ * 3) TIME_SLOTS (Slotted reservation venues):
+ *    Nominal duration = slotDurationMinutes + dwellMinutes (exact slot eligibility is evaluated per-slot).
  */
 export function computeVenueTiming(
   venue: Pick<
@@ -128,7 +144,7 @@ export function computeVenueTiming(
     | 'virtualQueue'
     | 'serviceMinutes'
     | 'dwellMinutes'
-  >,
+  > & { slotDurationMinutes?: number },
   groupSize: number,
 ): VenueTimingBreakdown {
   const G = Math.max(1, Math.round(groupSize));
@@ -138,6 +154,18 @@ export function computeVenueTiming(
   );
   const serviceMin = Math.max(1, Math.round(venue.serviceMinutes));
   const dwellMin = Math.max(0, Math.round(venue.dwellMinutes));
+
+  if (venue.serviceMode === 'TIME_SLOTS') {
+    const slotMin = Math.max(5, Math.round(venue.slotDurationMinutes ?? serviceMin));
+    return {
+      totalQueuePeople: 0,
+      queueWaitMinutes: 0,
+      groupServiceMinutes: slotMin,
+      dwellMinutes: dwellMin,
+      venueStayMinutes: slotMin + dwellMin,
+      waitBeforeServiceMinutes: 0,
+    };
+  }
 
   if (venue.serviceMode === 'PARALLEL_STATIONS') {
     const S = Math.max(1, Math.round(venue.activeStations));
@@ -383,13 +411,105 @@ export function rankCandidateVenues({
   };
 }
 
-export function buildRoutePassCode(stops: readonly LiveVenue[]): string {
-  const firstPrefix = stops[0]?.passPrefix ?? 'NIB';
-  let hash = 0;
-  for (const s of stops) {
-    for (let i = 0; i < s.id.length; i++) {
-      hash = (hash * 31 + s.id.charCodeAt(i)) % 90;
+/**
+ * Re-evaluates a client's active EN_ROUTE continuous stops against live venue queues
+ * (strictly excluding this client's own groupSize from virtualQueue on EN_ROUTE stops
+ * so they never trigger a queue surge against themselves).
+ * Returns a 1-tap reroute suggestion whenever a queue spike causes the route to exceed
+ * its concert arrival budget and a faster live alternative exists in the same category.
+ */
+export function evaluateSmartRerouteSuggestions(params: {
+  activeRoutes: readonly ActiveRoute[];
+  venues: readonly LiveVenue[];
+}): SmartRerouteSuggestion[] {
+  const { activeRoutes, venues } = params;
+  const venueById = new Map(venues.map((v) => [v.id, v]));
+  const suggestions: SmartRerouteSuggestion[] = [];
+
+  for (const route of activeRoutes) {
+    if (route.status !== 'ACTIVE') continue;
+    if (!route.nextStage || route.usableBudgetMinutes === null) continue;
+
+    const enRouteStops = route.stops.filter((s) => s.status === 'EN_ROUTE');
+    if (enRouteStops.length === 0) continue;
+
+    const checkedInStops = route.stops.filter((s) => s.status === 'CHECKED_IN');
+    const lastCheckedInVenue =
+      checkedInStops.length > 0
+        ? venueById.get(checkedInStops[checkedInStops.length - 1].venueId)
+        : undefined;
+    const startCoords = lastCheckedInVenue
+      ? lastCheckedInVenue.coords
+      : getZoneAnchor(route.originId).coords;
+
+    const nextStageCoords = STAGE_ANCHORS[route.nextStage].coords;
+
+    const resolveChainTime = (stopVenues: readonly LiveVenue[]): number => {
+      let prev = startCoords;
+      let total = 0;
+      for (const v of stopVenues) {
+        total += getWalkMinutes(prev, v.coords);
+        total += computeVenueTiming(v, route.groupSize).venueStayMinutes;
+        prev = v.coords;
+      }
+      total += getWalkMinutes(prev, nextStageCoords);
+      return total;
+    };
+
+    const currentEnRouteVenues: LiveVenue[] = [];
+    for (const stop of enRouteStops) {
+      const liveV = venueById.get(stop.venueId);
+      if (!liveV) continue;
+      // Subtract our own groupSize from virtualQueue so we never trigger a spike against ourselves
+      currentEnRouteVenues.push({
+        ...liveV,
+        virtualQueue: Math.max(0, liveV.virtualQueue - route.groupSize),
+      });
+    }
+    if (currentEnRouteVenues.length === 0) continue;
+
+    const currentTotal = resolveChainTime(currentEnRouteVenues);
+    if (currentTotal <= route.usableBudgetMinutes) continue;
+
+    const delayMinutes = currentTotal - route.usableBudgetMinutes;
+    const routeVenueIds = new Set(route.stops.map((s) => s.venueId));
+
+    let bestSuggestion: SmartRerouteSuggestion | null = null;
+    let bestSwappedTotal = currentTotal;
+
+    for (let idx = 0; idx < currentEnRouteVenues.length; idx++) {
+      const oldVenue = currentEnRouteVenues[idx];
+      const alternatives = venues.filter(
+        (v) =>
+          v.isLive &&
+          v.serviceMode !== 'TIME_SLOTS' &&
+          v.category === oldVenue.category &&
+          !routeVenueIds.has(v.id),
+      );
+
+      for (const alt of alternatives) {
+        const swappedList = currentEnRouteVenues.map((v, i) => (i === idx ? alt : v));
+        const swappedTotal = resolveChainTime(swappedList);
+        if (swappedTotal < bestSwappedTotal) {
+          bestSwappedTotal = swappedTotal;
+          bestSuggestion = {
+            routePassCode: route.passCode,
+            oldVenue,
+            newVenue: alt,
+            nextStage: route.nextStage,
+            delayMinutes,
+            newReserveMinutes: route.usableBudgetMinutes - swappedTotal,
+            minutesSaved: currentTotal - swappedTotal,
+          };
+        }
+      }
+    }
+
+    if (bestSuggestion) {
+      suggestions.push(bestSuggestion);
     }
   }
-  return `SR-${firstPrefix}-${String(10 + hash).padStart(2, '0')}`;
+
+  return suggestions;
 }
+
