@@ -96,7 +96,7 @@ export const FESTIVAL_ROADS: readonly RoadDefinition[] = [
     kind: 'avenue',
     points: [
       { x: 20, y: 52 },
-      { x: 28, y: 58 },
+      { x: 28, y: 63.5 },
       { x: 36, y: 64.5 },
       { x: 44, y: 61 },
       { x: 50, y: 58 },
@@ -234,8 +234,18 @@ export const FESTIVAL_ROADS: readonly RoadDefinition[] = [
     width: 1.9,
     kind: 'path',
     points: [
-      { x: 36, y: 58 },
-      { x: 36, y: 64.5 },
+      { x: 28, y: 58 },
+      { x: 28, y: 63.5 },
+    ],
+  },
+  {
+    id: 'spur-video-west',
+    width: 1.9,
+    kind: 'path',
+    points: [
+      { x: 10, y: 84 },
+      { x: 18, y: 82 },
+      { x: 26, y: 73 },
     ],
   },
   {
@@ -322,7 +332,7 @@ const NAV_NODES: readonly NavNode[] = [
   { id: 'pulse-arena', coord: { x: 83, y: 74 } },
   // Mid east-west promenade
   { id: 'mw-1', coord: { x: 36, y: 64.5 } },
-  { id: 'mw-2', coord: { x: 28, y: 58 } },
+  { id: 'mw-2', coord: { x: 28, y: 63.5 } },
   { id: 'vr-front', coord: { x: 20, y: 52 } },
   { id: 'me-1', coord: { x: 62, y: 55 } },
   { id: 'me-2', coord: { x: 73, y: 52.5 } },
@@ -334,6 +344,7 @@ const NAV_NODES: readonly NavNode[] = [
   // West ring
   { id: 'wr-sud', coord: { x: 37, y: 84.5 } },
   { id: 'wr-oasis', coord: { x: 26.5, y: 72.5 } },
+  { id: 'wr-video-west', coord: { x: 15.5, y: 82.5 } },
   { id: 'wr-ramen', coord: { x: 27.8, y: 34 } },
   // East-south ring
   { id: 'er-sneaker', coord: { x: 69.5, y: 85.2 } },
@@ -390,6 +401,8 @@ const NAV_EDGES: ReadonlyArray<[string, string]> = [
   // West ring
   ['roundabout', 'wr-sud'],
   ['wr-sud', 'wr-oasis'],
+  ['wr-sud', 'wr-video-west'],
+  ['wr-oasis', 'wr-video-west'],
   ['wr-oasis', 'vr-front'],
   ['vr-front', 'wr-ramen'],
   ['wr-ramen', 'nw-3'],

@@ -14,7 +14,7 @@ export type VenueServiceMode =
   | 'BATCH_SESSION'
   | 'TIME_SLOTS';
 
-export type FestivalZoneId = 'ENTRY_QR' | FestivalStage;
+export type FestivalZoneId = 'ENTRY_QR' | 'PLAZA_CENTRAL' | FestivalStage;
 
 export interface MapCoordinate {
   /** Normalized 0..100 west-to-east festival coordinate */
@@ -62,6 +62,8 @@ export interface LiveVenue {
   depthPx: number;
   heightPx: number;
   passPrefix: string;
+  /** Optional equivalence group uniting interchangeable reservable experiences (e.g. twin West & East Video Booths) */
+  equivalenceGroup?: string;
 
   /** Cold Start: starts false until a manager publishes live operational data on /staff */
   isLive: boolean;
@@ -335,6 +337,14 @@ export const ENTRY_QR_ANCHOR: MapAnchorPoint = {
   heightPx: 26,
 };
 
+export const PLAZA_ANCHOR: MapAnchorPoint = {
+  id: 'PLAZA_CENTRAL',
+  label: 'Plaza Centrală',
+  shortLabel: 'Plaza Central',
+  coords: { x: 50, y: 48 },
+  heightPx: 30,
+};
+
 export const STAGE_ANCHORS: Record<FestivalStage, MapAnchorPoint> = {
   'Main Stage': {
     id: 'Main Stage',
@@ -367,6 +377,7 @@ export const ALL_STAGE_ANCHORS: MapAnchorPoint[] = [
 
 export const FESTIVAL_ZONE_OPTIONS: MapAnchorPoint[] = [
   ENTRY_QR_ANCHOR,
+  PLAZA_ANCHOR,
   STAGE_ANCHORS['Main Stage'],
   STAGE_ANCHORS['Side Stage'],
   STAGE_ANCHORS['Pulse Stage'],
@@ -377,12 +388,14 @@ export const DEFAULT_FESTIVAL_CLOCK_MINUTES = 960;
 
 export function getZoneAnchor(zoneId: FestivalZoneId): MapAnchorPoint {
   if (zoneId === 'ENTRY_QR') return ENTRY_QR_ANCHOR;
+  if (zoneId === 'PLAZA_CENTRAL') return PLAZA_ANCHOR;
   return STAGE_ANCHORS[zoneId] ?? ENTRY_QR_ANCHOR;
 }
 
 export function isValidFestivalZone(value: unknown): value is FestivalZoneId {
   return (
     value === 'ENTRY_QR' ||
+    value === 'PLAZA_CENTRAL' ||
     value === 'Main Stage' ||
     value === 'Side Stage' ||
     value === 'Pulse Stage'
@@ -686,6 +699,319 @@ export function createColdStartVenues(nowMs = Date.now()): LiveVenue[] {
     slotDurationMinutes: Math.max(5, seed.serviceMinutes),
     slots: [],
     physicalQueue: 0,
+    virtualQueue: 0,
+    kpis: {
+      verifiedAttendance: 0,
+      standbySwapRecovered: 0,
+      duplicateScansBlocked: 0,
+    },
+    updatedAtMs: nowMs,
+  }));
+}
+
+/**
+ * 14-venue hybrid catalog powering the unified spatio-temporal solver:
+ * - Twin equivalent Music Video Booths (West & East) + VR Laser Arena + Giant Wheel + Custom Sneaker Bar as discrete BATCH_SESSION experiences
+ * - 9 continuous-flow PARALLEL_STATIONS venues (Food, Bars, Toilets, Merch)
+ */
+const HYBRID_VENUE_SEEDS: Array<
+  Omit<
+    LiveVenue,
+    | 'groupOrderTogether'
+    | 'isLive'
+    | 'physicalQueue'
+    | 'virtualQueue'
+    | 'slotCapacity'
+    | 'slotDurationMinutes'
+    | 'slots'
+    | 'kpis'
+    | 'updatedAtMs'
+  > & { defaultLiveQueue?: number }
+> = [
+  // Food & Restaurante (3 — PARALLEL_STATIONS)
+  {
+    id: 'smash-burger-lab',
+    name: 'Smash Burger Lab',
+    tagline: 'Double smash burgers & cartofi condimentați',
+    category: 'food',
+    coords: { x: 62, y: 62 },
+    widthPx: 32,
+    depthPx: 24,
+    heightPx: 22,
+    passPrefix: 'SBL',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 2,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 3,
+    dwellMinutes: 12,
+    defaultLiveQueue: 5,
+  },
+  {
+    id: 'taco-cartel',
+    name: 'Taco Cartel',
+    tagline: 'Street tacos fierbinți & guacamole fresh',
+    category: 'food',
+    coords: { x: 48, y: 76 },
+    widthPx: 30,
+    depthPx: 22,
+    heightPx: 20,
+    passPrefix: 'TAC',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 3,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 2,
+    dwellMinutes: 8,
+    defaultLiveQueue: 2,
+  },
+  {
+    id: 'tokyo-street-ramen',
+    name: 'Tokyo Street Ramen',
+    tagline: 'Tonkotsu ramen & gyoza la wok',
+    category: 'food',
+    coords: { x: 22, y: 34 },
+    widthPx: 32,
+    depthPx: 24,
+    heightPx: 24,
+    passPrefix: 'RAM',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 2,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 4,
+    dwellMinutes: 15,
+    defaultLiveQueue: 6,
+  },
+
+  // Entertainment (4 — twin equivalent Video Booths West & East, Giant Wheel, VR Arena)
+  {
+    id: 'music-video-booth-west',
+    name: 'Music Video Booth West',
+    tagline: 'Studio video cu lumini de scenă · Zona Sud-Vest (echivalent cu East)',
+    category: 'entertainment',
+    coords: { x: 10, y: 84 },
+    widthPx: 34,
+    depthPx: 26,
+    heightPx: 28,
+    passPrefix: 'MVBW',
+    equivalenceGroup: 'video-booth',
+    serviceMode: 'BATCH_SESSION',
+    activeStations: 1,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 10,
+    dwellMinutes: 0,
+    defaultLiveQueue: 0,
+  },
+  {
+    id: 'music-video-booth-east',
+    name: 'Music Video Booth East',
+    tagline: 'Studio video cu lumini de scenă · Promenada Vest-Centru (echivalent cu West)',
+    category: 'entertainment',
+    coords: { x: 28, y: 58 },
+    widthPx: 34,
+    depthPx: 26,
+    heightPx: 28,
+    passPrefix: 'MVBE',
+    equivalenceGroup: 'video-booth',
+    serviceMode: 'BATCH_SESSION',
+    activeStations: 1,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 10,
+    dwellMinutes: 0,
+    defaultLiveQueue: 0,
+  },
+  {
+    id: 'nibiru-giant-wheel',
+    name: 'Nibiru Giant Wheel',
+    tagline: 'Roata panoramică 40m cu vedere la mare',
+    category: 'entertainment',
+    coords: { x: 74, y: 34 },
+    widthPx: 36,
+    depthPx: 36,
+    heightPx: 48,
+    passPrefix: 'WHL',
+    equivalenceGroup: 'giant-wheel',
+    serviceMode: 'BATCH_SESSION',
+    activeStations: 1,
+    batchCapacity: 12,
+    availableSpotsNow: 8,
+    serviceMinutes: 12,
+    dwellMinutes: 0,
+    defaultLiveQueue: 0,
+  },
+  {
+    id: 'vr-laser-arena',
+    name: 'VR Laser Arena',
+    tagline: 'Dueluri multiplayer în arenă neon',
+    category: 'entertainment',
+    coords: { x: 14, y: 52 },
+    widthPx: 34,
+    depthPx: 28,
+    heightPx: 30,
+    passPrefix: 'VRL',
+    equivalenceGroup: 'vr-arena',
+    serviceMode: 'BATCH_SESSION',
+    activeStations: 1,
+    batchCapacity: 6,
+    availableSpotsNow: 6,
+    serviceMinutes: 15,
+    dwellMinutes: 0,
+    defaultLiveQueue: 0,
+  },
+
+  // Toalete / WC (3 — PARALLEL_STATIONS)
+  {
+    id: 'toalete-nord-main',
+    name: 'Toalete Zona Nord (Main)',
+    tagline: 'Cabine multiple lângă Main Stage',
+    category: 'toilet',
+    coords: { x: 64, y: 19 },
+    widthPx: 28,
+    depthPx: 20,
+    heightPx: 17,
+    passPrefix: 'WCN',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 8,
+    batchCapacity: 8,
+    availableSpotsNow: 8,
+    serviceMinutes: 3,
+    dwellMinutes: 0,
+    defaultLiveQueue: 4,
+  },
+  {
+    id: 'toalete-plaza-central',
+    name: 'Toalete Plaza Central',
+    tagline: 'Cabine în inima promenadei centrale',
+    category: 'toilet',
+    coords: { x: 50, y: 48 },
+    widthPx: 28,
+    depthPx: 20,
+    heightPx: 17,
+    passPrefix: 'WCP',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 6,
+    batchCapacity: 6,
+    availableSpotsNow: 6,
+    serviceMinutes: 3,
+    dwellMinutes: 0,
+    defaultLiveQueue: 3,
+  },
+  {
+    id: 'toalete-faleza-sud',
+    name: 'Toalete Faleză Sud',
+    tagline: 'Acces rapid din zona Intrării & Faleză',
+    category: 'toilet',
+    coords: { x: 34, y: 82 },
+    widthPx: 28,
+    depthPx: 20,
+    heightPx: 17,
+    passPrefix: 'WCS',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 6,
+    batchCapacity: 6,
+    availableSpotsNow: 6,
+    serviceMinutes: 3,
+    dwellMinutes: 0,
+    defaultLiveQueue: 2,
+  },
+
+  // Bar & Chill (2 — PARALLEL_STATIONS)
+  {
+    id: 'neon-cocktail-bar',
+    name: 'Neon Cocktail Bar',
+    tagline: 'Signature cocktails & servire expres',
+    category: 'drinks',
+    coords: { x: 78, y: 52 },
+    widthPx: 30,
+    depthPx: 22,
+    heightPx: 22,
+    passPrefix: 'BAR',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 3,
+    batchCapacity: 6,
+    availableSpotsNow: 6,
+    serviceMinutes: 2,
+    dwellMinutes: 5,
+    defaultLiveQueue: 4,
+  },
+  {
+    id: 'sunset-oasis-lounge',
+    name: 'Sunset Oasis Lounge',
+    tagline: 'Cold brew, mocktails & beanbags la umbră',
+    category: 'drinks',
+    coords: { x: 20, y: 74 },
+    widthPx: 34,
+    depthPx: 24,
+    heightPx: 18,
+    passPrefix: 'OAS',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 2,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 3,
+    dwellMinutes: 15,
+    defaultLiveQueue: 2,
+  },
+
+  // Merch & Drops (1 PARALLEL_STATIONS + 1 BATCH_SESSION)
+  {
+    id: 'nibiru-official-drop-store',
+    name: 'NIBIRU Official Drop Store',
+    tagline: 'Hanorace, tricouri & drop-uri ediție limitată',
+    category: 'merch',
+    coords: { x: 48, y: 30 },
+    widthPx: 36,
+    depthPx: 26,
+    heightPx: 26,
+    passPrefix: 'DRP',
+    serviceMode: 'PARALLEL_STATIONS',
+    activeStations: 2,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 3,
+    dwellMinutes: 10,
+    defaultLiveQueue: 3,
+  },
+  {
+    id: 'custom-sneaker-bar',
+    name: 'Custom Sneaker Bar',
+    tagline: 'Sesiuni private de personalizare cu aerograf pentru sneakerși',
+    category: 'merch',
+    coords: { x: 68, y: 82 },
+    widthPx: 30,
+    depthPx: 22,
+    heightPx: 21,
+    passPrefix: 'SNK',
+    equivalenceGroup: 'sneaker-custom',
+    serviceMode: 'BATCH_SESSION',
+    activeStations: 1,
+    batchCapacity: 4,
+    availableSpotsNow: 4,
+    serviceMinutes: 15,
+    dwellMinutes: 0,
+    defaultLiveQueue: 0,
+  },
+];
+
+export function createHybridCatalogVenues(
+  nowMs = Date.now(),
+  isLive = true,
+): LiveVenue[] {
+  return HYBRID_VENUE_SEEDS.map(({ defaultLiveQueue = 0, ...seed }) => ({
+    ...seed,
+    groupOrderTogether:
+      seed.serviceMode === 'PARALLEL_STATIONS' &&
+      (seed.category === 'food' ||
+        seed.category === 'drinks' ||
+        seed.category === 'merch'),
+    isLive,
+    slotCapacity: seed.batchCapacity,
+    slotDurationMinutes: Math.max(5, seed.serviceMinutes),
+    slots: [],
+    physicalQueue: isLive ? defaultLiveQueue : 0,
     virtualQueue: 0,
     kpis: {
       verifiedAttendance: 0,

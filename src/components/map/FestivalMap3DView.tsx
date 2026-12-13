@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   ALL_STAGE_ANCHORS,
+  getWalkMinutesBetweenCoords,
   STAGE_ANCHORS,
   type LiveVenue,
   type MapAnchorPoint,
@@ -93,6 +94,7 @@ export interface FestivalMap3DViewProps {
   startPoint: MapAnchorPoint;
   chainedStops: LiveVenue[];
   previewVenueId: string | null;
+  cameraFocusVenueId?: string | null;
   routeConfirmed: boolean;
   windowContext: ActiveWindowContext | null;
   onSelectVenue: (venueId: string) => void;
@@ -125,6 +127,7 @@ export function FestivalMap3DView({
   startPoint,
   chainedStops,
   previewVenueId,
+  cameraFocusVenueId = null,
   routeConfirmed,
   windowContext,
   onSelectVenue,
@@ -178,10 +181,28 @@ export function FestivalMap3DView({
   const previewOption = previewVenueId
     ? rankedById.get(previewVenueId) ?? null
     : null;
-  const previewVenue =
-    previewOption && !stopIndexById.has(previewOption.venue.id)
-      ? previewOption.venue
-      : null;
+  const previewVenue = useMemo(() => {
+    if (!previewVenueId || stopIndexById.has(previewVenueId)) return null;
+    if (previewOption) return previewOption.venue;
+    const direct = allVenues.find((v) => v.id === previewVenueId);
+    return direct && direct.isLive ? direct : null;
+  }, [previewVenueId, stopIndexById, previewOption, allVenues]);
+
+  useEffect(() => {
+    if (!cameraFocusVenueId) return;
+    const ctrl = controllerRef.current;
+    const targetVenue = allVenues.find((v) => v.id === cameraFocusVenueId);
+    if (!ctrl || !targetVenue) return;
+    const worldPt = coordsToWorld(targetVenue.coords, 2);
+    ctrl.intro = null;
+    ctrl.desiredTarget = worldPt.clone();
+    ctrl.desiredCameraPos = new THREE.Vector3(
+      worldPt.x - 14,
+      58,
+      worldPt.z + 52,
+    );
+    ctrl.requestRender();
+  }, [cameraFocusVenueId, allVenues]);
 
   const nextStageAnchor = windowContext
     ? STAGE_ANCHORS[windowContext.toStage]
@@ -968,7 +989,9 @@ export function FestivalMap3DView({
                 (isPreview || ranked.rank <= 3 || activeCategory !== null);
 
               const showZoomedName =
-                !isChained && !showRankedPill && (isHovered || (zoomPercent >= 165 && venue.isLive));
+                !isChained &&
+                !showRankedPill &&
+                (isPreview || isHovered || (zoomPercent >= 165 && venue.isLive));
 
               return (
                 <button
@@ -1020,12 +1043,17 @@ export function FestivalMap3DView({
                       <span>{ranked.legFinishMinutes}m</span>
                     </span>
                   ) : showZoomedName ? (
-                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-paper px-2.5 py-1 text-[12px] font-bold text-ink shadow-[0_6px_14px_-4px_rgb(0_0_0/0.75)]">
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-bold text-ink shadow-[0_6px_14px_-4px_rgb(0_0_0/0.75)]',
+                        isPreview ? 'bg-pink ring-2 ring-paper' : 'bg-paper',
+                      )}
+                    >
                       <span
                         className="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-ink"
                         style={{ backgroundColor: venue.isLive ? brand.hex : '#8A857C' }}
                       />
-                      <span className="max-w-[120px] truncate">{venue.name}</span>
+                      <span className="max-w-[132px] truncate">{venue.name}</span>
                     </span>
                   ) : venue.isLive ? (
                     <span
@@ -1074,6 +1102,23 @@ export function FestivalMap3DView({
               {windowContext
                 ? ` · +${previewOption.walkToConcertMinutes}m → ${windowContext.toStage}`
                 : ` · gata în ${previewOption.legFinishMinutes}m`}
+            </p>
+          </>
+        ) : previewVenue ? (
+          <>
+            <p className="truncate text-[13px] font-extrabold">
+              {previewVenue.name}
+            </p>
+            <p className="flex items-center gap-1 truncate font-mono text-[11px] font-semibold text-ink/75 tabular-nums">
+              <IconWalk size={12} />{' '}
+              {getWalkMinutesBetweenCoords(
+                chainedStops.length > 0
+                  ? chainedStops[chainedStops.length - 1].coords
+                  : startPoint.coords,
+                previewVenue.coords,
+              )}
+              m drum · tură {previewVenue.serviceMinutes}m (max{' '}
+              {previewVenue.batchCapacity} pers.)
             </p>
           </>
         ) : hoveredVenue ? (

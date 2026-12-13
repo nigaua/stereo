@@ -21,7 +21,13 @@ function resolveDefaultBaseUrl(): string {
   const hostname = window.location.hostname;
   const isLoopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
   if (isLoopback && typeof __LAN_ORIGIN__ === 'string' && __LAN_ORIGIN__) {
-    return __LAN_ORIGIN__.replace(/\/+$/, '');
+    try {
+      const lanUrl = new URL(__LAN_ORIGIN__);
+      const activePort = window.location.port || lanUrl.port;
+      return `${window.location.protocol}//${lanUrl.hostname}${activePort ? `:${activePort}` : ''}`;
+    } catch {
+      return __LAN_ORIGIN__.replace(/\/+$/, '');
+    }
   }
   return window.location.origin.replace(/\/+$/, '');
 }
@@ -587,6 +593,10 @@ export function EntryQrPage() {
                   <span>Reset</span>
                 </button>
               </div>
+              <p className="mt-2 rounded-[8px] border border-dashed border-ink/30 bg-paper-bg px-2.5 py-1.5 text-[11.5px] leading-snug font-semibold text-ink-2">
+                <strong className="font-extrabold text-ink">Pentru demo:</strong>{' '}
+                pe același Wi-Fi local, IP-ul LAN este completat automat. Dacă scanezi de pe date mobile (4G/5G), lipește aici URL-ul public Vercel sau tunelul tău ca ambele coduri QR să se regenereze instant.
+              </p>
             </div>
           </details>
 

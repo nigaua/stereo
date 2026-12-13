@@ -1,7 +1,28 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["fra1"],
+  "functions": {
+    "api/agent.ts": {
+      "maxDuration": 60
+    }
+  },
   "rewrites": [
+    {
+      "source": "/api/festival/stream",
+      "destination": "/api/festival?apiPath=/api/festival/stream"
+    },
+    {
+      "source": "/api/festival/command",
+      "destination": "/api/festival?apiPath=/api/festival/command"
+    },
+    {
+      "source": "/api/festival",
+      "destination": "/api/festival?apiPath=/api/festival"
+    },
+    {
+      "source": "/api/agent",
+      "destination": "/api/agent"
+    },
     {
       "source": "/api/venues/stream",
       "destination": "/api/venues?apiPath=/api/venues/stream"

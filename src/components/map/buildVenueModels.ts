@@ -648,8 +648,10 @@ function buildVenueGeometry(
       return { model, roofHeight: 14.0, ringRadius: 5.5 };
     }
 
-    // 🎬 MUSIC VIDEO BOOTH — Sleek glass studio with glowing cobalt portal arch & rooftop rig
-    case 'music-video-booth': {
+    // 🎬 MUSIC VIDEO BOOTH (SINGLE / WEST / EAST) — Sleek glass studio with glowing cobalt portal arch & rooftop rig
+    case 'music-video-booth':
+    case 'music-video-booth-west':
+    case 'music-video-booth-east': {
       model.add(makeBox(6.8, 0.25, 5.4, mats.concreteDeck, 0, 0.12, 0, false));
       // Main studio body
       model.add(makeBox(5.6, 3.0, 4.0, mats.darkSteel, 0, 1.75, -0.25));
@@ -674,7 +676,13 @@ function buildVenueGeometry(
       }
 
       // Rooftop marquee sign
-      const signTex = createSignTexture('VIDEO BOOTH', cat.accentHex, '#0A162E', 'REC ● LIVE');
+      const boothLabel =
+        venue.id === 'music-video-booth-west'
+          ? 'VIDEO BOOTH W'
+          : venue.id === 'music-video-booth-east'
+            ? 'VIDEO BOOTH E'
+            : 'VIDEO BOOTH';
+      const signTex = createSignTexture(boothLabel, cat.accentHex, '#0A162E', 'REC ● LIVE');
       const sign = new THREE.Mesh(
         new THREE.PlaneGeometry(4.2, 1.05),
         new THREE.MeshBasicMaterial({ map: signTex }),

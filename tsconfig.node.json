@@ -23,6 +23,7 @@
     "src/data/mockVenues.ts",
     "src/lib/liveVenuesStore.ts",
     "src/lib/festivalEngine.ts",
-    "src/lib/festivalApiRouter.ts"
+    "src/lib/festivalApiRouter.ts",
+    "src/core/**/*.ts"
   ]
 }

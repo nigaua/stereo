@@ -1,48 +1,57 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, Minus, Plus, Power, RotateCcw, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Minus, Plus, Power, RotateCcw } from 'lucide-react';
+import type { FestivalStage } from '@/data/mockLineup';
 import {
   CATEGORY_META,
   CATEGORY_ORDER,
-  formatFestivalMinutes,
-  getZoneAnchor,
-  type LiveVenue,
-  type SlotBooking,
-  type VenuePatchPayload,
-  type VenueServiceMode,
+  parseFestivalHHMMToMinutes,
 } from '@/data/mockVenues';
-import {
-  addVenueSlot,
-  cancelSlotBooking,
-  deleteVenueSlot,
-  occupySlotWalkIn,
-  patchLiveVenue,
-  resetAllLiveVenues,
-  useLiveVenues,
-  verifyCheckIn,
-} from '@/hooks/useLiveVenues';
+import { getRemainingSessionSeats } from '@/core/solver/feasibility';
+import { sendFestivalCommand, useFestivalStore } from '@/hooks/useFestivalStore';
 import { computeVenueTiming } from '@/utils/routeCalculator';
 import { BubbleText, FlipNumber, LogoSticker } from '@/components/brand/Brand';
 import { PaperBurst, PaperTicker } from '@/components/brand/PaperEffects';
 import {
   CATEGORY_ICON,
-  IconBell,
   IconCalendar,
   IconCheck,
   IconClock,
-  IconLock,
   IconQueue,
   IconShield,
-  IconStop,
   IconSwap,
   IconTicket,
   IconUTurn,
-  IconUsers,
   LiveBeacon,
 } from '@/components/brand/RoadIcons';
 import { CATEGORY_BRAND } from '@/design/brand';
-import { useBrandMotion } from '@/design/motion';
 import { cn } from '@/lib/cn';
+
+function DemoNote({ text }: { text: string }) {
+  return (
+    <p className="mt-2 rounded-[8px] border border-dashed border-ink/30 bg-paper-bg px-2.5 py-1.5 text-[11.5px] leading-snug font-semibold text-ink-2">
+      <strong className="font-extrabold text-ink">Pentru demo:</strong> {text}
+    </p>
+  );
+}
+
+function Panel({
+  title,
+  children,
+  id,
+}: {
+  title: string;
+  children: React.ReactNode;
+  id?: string;
+}) {
+  return (
+    <section id={id} className="sticker space-y-3 bg-paper p-4 text-ink">
+      <h2 className="text-[12px] font-extrabold tracking-[0.09em] text-ink-2 uppercase">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
 
 interface StepperRowProps {
   id: string;
@@ -51,51 +60,43 @@ interface StepperRowProps {
   value: number;
   min: number;
   max: number;
-  bigSteps?: boolean;
   onChange: (next: number) => void;
 }
 
-function StepperRow({ id, label, hint, value, min, max, bigSteps = false, onChange }: StepperRowProps) {
+function StepperRow({
+  id,
+  label,
+  hint,
+  value,
+  min,
+  max,
+  onChange,
+}: StepperRowProps) {
   const clamp = (n: number) => Math.max(min, Math.min(max, Math.round(n)));
-
   return (
-    <div className="rounded-[14px] bg-paper-dim p-3.5 text-ink">
+    <div className="rounded-[12px] bg-paper-dim p-3 text-ink">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <label htmlFor={id} className="text-[14px] font-extrabold">
+          <label htmlFor={id} className="text-[13px] font-extrabold">
             {label}
           </label>
-          {hint ? <p className="mt-0.5 text-[12px] font-medium text-ink/65">{hint}</p> : null}
+          {hint ? (
+            <p className="mt-0.5 text-[11px] font-medium text-ink-2">{hint}</p>
+          ) : null}
         </div>
-        <span className="font-mono text-[22px] leading-none font-bold">
+        <span className="font-mono text-[20px] leading-none font-bold">
           <FlipNumber value={value} />
         </span>
       </div>
-
-      <div className="mt-3 flex items-center gap-1">
-        {bigSteps ? (
-          <button
-            type="button"
-            id={`${id}-minus-5`}
-            disabled={value <= min}
-            onClick={() => onChange(clamp(value - 5))}
-            className="inline-flex h-11 min-w-[38px] shrink-0 items-center justify-center rounded-[10px] border border-ink/25 bg-paper font-mono text-[13px] font-bold hover:bg-white active:scale-95 disabled:opacity-35 cursor-pointer"
-          >
-            -5
-          </button>
-        ) : null}
-
+      <div className="mt-2.5 flex items-center gap-1.5">
         <button
           type="button"
-          id={`${id}-minus`}
-          aria-label={`Scade ${label}`}
           disabled={value <= min}
           onClick={() => onChange(clamp(value - 1))}
-          className="inline-flex h-11 min-w-[44px] shrink-0 items-center justify-center rounded-[10px] bg-ink text-paper hover:bg-asphalt-raised active:scale-95 disabled:opacity-35 cursor-pointer"
+          className="inline-flex h-11 min-w-[44px] items-center justify-center rounded-[10px] bg-ink text-paper hover:bg-asphalt-raised active:scale-95 disabled:opacity-35 cursor-pointer"
         >
-          <Minus className="h-5 w-5" strokeWidth={3} />
+          <Minus className="h-4 w-4" strokeWidth={3} />
         </button>
-
         <input
           id={id}
           type="number"
@@ -105,1330 +106,1416 @@ function StepperRow({ id, label, hint, value, min, max, bigSteps = false, onChan
           value={value}
           onChange={(e) => {
             const parsed = Number(e.target.value);
-            if (Number.isFinite(parsed)) {
-              onChange(clamp(parsed));
-            }
+            if (Number.isFinite(parsed)) onChange(clamp(parsed));
           }}
-          className="h-11 min-w-[54px] flex-1 rounded-[10px] border-2 border-ink bg-white px-1.5 text-center font-mono text-[17px] font-bold text-ink tabular-nums focus:outline-none focus-visible:outline-[3px] focus-visible:outline-ultramarine"
+          className="h-11 min-w-[54px] flex-1 rounded-[10px] border-2 border-ink bg-white px-2 text-center font-mono text-[16px] font-bold text-ink tabular-nums"
         />
-
         <button
           type="button"
-          id={`${id}-plus`}
-          aria-label={`Crește ${label}`}
           disabled={value >= max}
           onClick={() => onChange(clamp(value + 1))}
-          className="inline-flex h-11 min-w-[44px] shrink-0 items-center justify-center rounded-[10px] bg-ink text-paper hover:bg-asphalt-raised active:scale-95 disabled:opacity-35 cursor-pointer"
+          className="inline-flex h-11 min-w-[44px] items-center justify-center rounded-[10px] bg-ink text-paper hover:bg-asphalt-raised active:scale-95 disabled:opacity-35 cursor-pointer"
         >
-          <Plus className="h-5 w-5" strokeWidth={3} />
+          <Plus className="h-4 w-4" strokeWidth={3} />
         </button>
-
-        {bigSteps ? (
-          <button
-            type="button"
-            id={`${id}-plus-5`}
-            disabled={value >= max}
-            onClick={() => onChange(clamp(value + 5))}
-            className="inline-flex h-11 min-w-[38px] shrink-0 items-center justify-center rounded-[10px] border border-ink/25 bg-paper font-mono text-[13px] font-bold hover:bg-white active:scale-95 disabled:opacity-35 cursor-pointer"
-          >
-            +5
-          </button>
-        ) : null}
       </div>
     </div>
   );
 }
 
-interface DraftFields {
-  serviceMode: VenueServiceMode;
-  activeStations: number;
-  groupOrderTogether: boolean;
-  batchCapacity: number;
-  availableSpotsNow: number;
-  slotCapacity: number;
-  slotDurationMinutes: number;
-  physicalQueue: number;
-  virtualQueue: number;
-  serviceMinutes: number;
-  dwellMinutes: number;
-}
-
-function toDraft(v: LiveVenue): DraftFields {
-  return {
-    serviceMode: v.serviceMode,
-    activeStations: v.activeStations,
-    groupOrderTogether: v.groupOrderTogether,
-    batchCapacity: v.batchCapacity,
-    availableSpotsNow: v.availableSpotsNow,
-    slotCapacity: v.slotCapacity,
-    slotDurationMinutes: v.slotDurationMinutes,
-    physicalQueue: v.physicalQueue,
-    virtualQueue: v.virtualQueue,
-    serviceMinutes: v.serviceMinutes,
-    dwellMinutes: v.dwellMinutes,
-  };
-}
-
-function SseBadge({ connected, testId }: { connected: boolean; testId?: string }) {
-  return (
-    <span
-      role="status"
-      data-testid={testId}
-      className={cn(
-        'stamp text-[12px]',
-        connected ? 'stamp-green' : 'bg-pink-soft text-ink border-ink',
-      )}
-    >
-      <LiveBeacon live={connected} className={connected ? 'bg-ink' : 'bg-pink-deep'} />
-      <span>{connected ? 'LIVE' : 'SYNC...'}</span>
-    </span>
-  );
-}
-
-function Panel({ title, children, id }: { title: string; children: React.ReactNode; id?: string }) {
-  return (
-    <section id={id} className="sticker space-y-3 bg-paper p-4 text-ink">
-      <h2 className="text-[13px] font-extrabold tracking-[0.1em] uppercase text-ink/70">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function sourceLabelRo(source: SlotBooking['source']): string {
-  switch (source) {
-    case 'WALK_IN':
-      return 'Walk-in';
-    case 'STANDBY_SWAP':
-      return 'Standby Swap';
-    case 'STANDBY_DIRECT':
-      return 'Standby Direct';
-    case 'SWAP_FLEX_MOVED':
-      return 'Mutat prin Swap';
-    default:
-      return 'Rezervare Directă';
-  }
-}
-
 export function StaffDashboardPage() {
-  const motionKit = useBrandMotion();
-  const {
-    venues,
-    staffRoutes,
-    staffSlotBookings,
-    staffStandbyRequests,
-    staffSwapOffers,
-    lockedSwapSlotIds,
-    connected,
-  } = useLiveVenues({ role: 'staff' });
+  const { snapshot, connected, liveClock } = useFestivalStore();
 
-  const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<DraftFields | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [resetting, setResetting] = useState(false);
-  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [selectedVenueId, setSelectedVenueId] = useState<string | null>(
+    'music-video-booth-west',
+  );
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [opsFeedback, setOpsFeedback] = useState<{
+    kind: 'ok' | 'err';
+    text: string;
+  } | null>(null);
   const [publishBurst, setPublishBurst] = useState(0);
 
-  // Slot creator form state
-  const [newSlotTime, setNewSlotTime] = useState('19:20');
-  const [slotBusyId, setSlotBusyId] = useState<string | null>(null);
-  const [walkInSizeBySlot, setWalkInSizeBySlot] = useState<Record<string, number>>({});
-  const [slotCheckInCountByBooking, setSlotCheckInCountByBooking] = useState<
+  // Manual clock input
+  const [manualClockInput, setManualClockInput] = useState('19:05');
+
+  // Custom stage delay state
+  const [delayStage, setDelayStage] = useState<FestivalStage>('Side Stage');
+  const [delayMinutesInput, setDelayMinutesInput] = useState(15);
+
+  // Walk-in size per session
+  const [walkInSizeBySession, setWalkInSizeBySession] = useState<
     Record<string, number>
   >({});
 
-  // Unified Check-in panel state
+  // Check-in verifier state
   const [checkInCode, setCheckInCode] = useState('');
-  const [checkInPresentCount, setCheckInPresentCount] = useState(2);
-  const [checkInSubmitting, setCheckInSubmitting] = useState(false);
+  const [checkInArrivedCount, setCheckInArrivedCount] = useState(4);
   const [checkInFeedback, setCheckInFeedback] = useState<{
     kind: 'ok' | 'err';
     status: number;
     text: string;
   } | null>(null);
 
+  const venues = snapshot.venues;
   const selectedVenue = useMemo(
     () => venues.find((v) => v.id === selectedVenueId) ?? null,
     [venues, selectedVenueId],
   );
 
-  // Keep draft synchronized with live SSE updates
-  useEffect(() => {
-    if (!selectedVenue) {
-      setDraft(null);
-      return;
-    }
-    setDraft(toDraft(selectedVenue));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    selectedVenue?.id,
-    selectedVenue?.updatedAtMs,
-    selectedVenue?.virtualQueue,
-    selectedVenue?.isLive,
-    selectedVenue?.serviceMode,
-  ]);
-
-  const liveCount = useMemo(() => venues.filter((v) => v.isLive).length, [venues]);
-  const lockedSwapSet = useMemo(() => new Set(lockedSwapSlotIds), [lockedSwapSlotIds]);
-
-  const venueBookings = useMemo(
-    () =>
-      selectedVenue
-        ? staffSlotBookings.filter((b) => b.venueId === selectedVenue.id)
-        : [],
-    [staffSlotBookings, selectedVenue],
+  const liveCount = useMemo(
+    () => venues.filter((v) => v.isLive).length,
+    [venues],
   );
 
-  const venueStandby = useMemo(
+  const venueSessions = useMemo(() => {
+    if (!selectedVenue) return [];
+    return Object.values(snapshot.sessions)
+      .filter((s) => s.venueId === selectedVenue.id)
+      .sort((a, b) => a.startMin - b.startMin);
+  }, [snapshot.sessions, selectedVenue]);
+
+  const upcomingOrRecentVenueSessions = useMemo(() => {
+    if (venueSessions.length === 0) return [];
+    const filtered = venueSessions.filter(
+      (s) =>
+        s.endMin >= snapshot.effectiveClockMin - 20 &&
+        s.startMin <= snapshot.effectiveClockMin + 135,
+    );
+    return filtered.length > 0 ? filtered : venueSessions.slice(0, 10);
+  }, [venueSessions, snapshot.effectiveClockMin]);
+
+  const venueBookings = useMemo(() => {
+    if (!selectedVenue) return [];
+    return Object.values(snapshot.bookings)
+      .filter((b) => b.venueId === selectedVenue.id)
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  }, [snapshot.bookings, selectedVenue]);
+
+  const activeVenueStandby = useMemo(() => {
+    if (!selectedVenue?.equivalenceGroup) return [];
+    return Object.values(snapshot.standbyRequests)
+      .filter(
+        (r) =>
+          r.equivalenceGroup === selectedVenue.equivalenceGroup &&
+          (r.status === 'WAITING' || r.status === 'OFFER_PENDING'),
+      )
+      .sort((a, b) => a.createdAtMs - b.createdAtMs);
+  }, [snapshot.standbyRequests, selectedVenue]);
+
+  const pendingEscrows = useMemo(
     () =>
-      selectedVenue
-        ? staffStandbyRequests.filter((r) => r.venueId === selectedVenue.id)
-        : [],
-    [staffStandbyRequests, selectedVenue],
+      Object.values(snapshot.swapEscrows)
+        .filter((e) => e.status === 'PENDING')
+        .sort((a, b) => b.createdAtMs - a.createdAtMs),
+    [snapshot.swapEscrows],
   );
 
-  const venueOffers = useMemo(
+  const recentCheckIns = useMemo(
     () =>
-      selectedVenue
-        ? staffSwapOffers.filter(
-            (o) => o.venueId === selectedVenue.id && o.status === 'PENDING',
-          )
-        : [],
-    [staffSwapOffers, selectedVenue],
+      Object.values(snapshot.checkIns)
+        .sort((a, b) => b.checkedInAtMs - a.checkedInAtMs)
+        .slice(0, 8),
+    [snapshot.checkIns],
   );
 
-  const venueActiveRoutes = useMemo(
-    () =>
-      selectedVenue
-        ? staffRoutes.filter((r) =>
-            r.stops.some((s) => s.venueId === selectedVenue.id),
-          )
-        : [],
-    [staffRoutes, selectedVenue],
-  );
-
-  const handleSelectVenue = (venue: LiveVenue) => {
-    setSelectedVenueId(venue.id);
-    setDraft(toDraft(venue));
-    setStatusNotice(null);
-    setCheckInFeedback(null);
-    setCheckInCode('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const applyFieldChange = (patch: Partial<DraftFields>) => {
-    if (!selectedVenue || !draft) return;
-    const next: DraftFields = { ...draft, ...patch };
-    if (next.availableSpotsNow > next.batchCapacity) {
-      next.availableSpotsNow = next.batchCapacity;
-    }
-    setDraft(next);
-
-    // Push changes immediately when venue is LIVE or when configuring serviceMode/slot settings
-    if (
-      selectedVenue.isLive ||
-      patch.serviceMode !== undefined ||
-      patch.slotCapacity !== undefined ||
-      patch.slotDurationMinutes !== undefined
-    ) {
-      const payload: VenuePatchPayload = { ...patch };
-      if (patch.batchCapacity !== undefined && next.availableSpotsNow !== draft.availableSpotsNow) {
-        payload.availableSpotsNow = next.availableSpotsNow;
-      }
-      void patchLiveVenue(selectedVenue.id, payload)
-        .then(() => {
-          if (selectedVenue.isLive) {
-            setStatusNotice('Actualizat instant pe toate telefoanele (SSE).');
-          }
-        })
-        .catch(() => {
-          setStatusNotice('Eroare de conexiune la actualizare.');
-        });
-    }
-  };
-
-  const handlePublishLive = async () => {
-    if (!selectedVenue || !draft || saving) return;
-    setSaving(true);
-    setStatusNotice(null);
+  const runOpsCommand = async (
+    key: string,
+    fn: () => Promise<{ messageRo?: string }>,
+  ) => {
+    if (busyAction) return;
+    setBusyAction(key);
+    setOpsFeedback(null);
     try {
-      await patchLiveVenue(selectedVenue.id, { ...draft, isLive: true });
-      setPublishBurst((c) => c + 1);
-      setStatusNotice(
-        `${selectedVenue.name} este acum LIVE pe hartă! Fiecare modificare se sincronizează automat.`,
-      );
-    } catch (err) {
-      setStatusNotice(err instanceof Error ? err.message : 'Nu am putut publica datele live.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleStopLive = async () => {
-    if (!selectedVenue || saving) return;
-    setSaving(true);
-    setStatusNotice(null);
-    try {
-      await patchLiveVenue(selectedVenue.id, { isLive: false });
-      setStatusNotice(`${selectedVenue.name} a fost trecut în Offline (Fără date).`);
-    } catch (err) {
-      setStatusNotice(err instanceof Error ? err.message : 'Nu am putut opri datele live.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleResetAll = async () => {
-    if (resetting) return;
-    setResetting(true);
-    setStatusNotice(null);
-    setCheckInFeedback(null);
-    try {
-      await resetAllLiveVenues();
-      setSelectedVenueId(null);
-      setDraft(null);
-      setStatusNotice('Toate locațiile au fost resetate la Cold Start (0 date live).');
-    } catch (err) {
-      setStatusNotice(err instanceof Error ? err.message : 'Resetarea a eșuat.');
-    } finally {
-      setResetting(false);
-    }
-  };
-
-  const handleAddSlot = async () => {
-    if (!selectedVenue || !draft || slotBusyId) return;
-    setSlotBusyId('add-slot');
-    setStatusNotice(null);
-    try {
-      const res = await addVenueSlot(selectedVenue.id, {
-        startHHMM: newSlotTime,
-        capacity: draft.slotCapacity,
-        durationMinutes: draft.slotDurationMinutes,
-      });
-      setStatusNotice(
-        `Slot ${res.slot.startHHMM} – ${res.slot.endHHMM} adăugat (cutoff ${res.slot.cutoffHHMM}, max ${res.slot.capacity} pers.).`,
-      );
-      // Suggest next convenient time (+30 min) without hardcoding presets
-      const nextMins = res.slot.startMinutes + 30;
-      if (nextMins <= 1620) {
-        setNewSlotTime(formatFestivalMinutes(nextMins));
+      const res = await fn();
+      if (res.messageRo) {
+        setOpsFeedback({ kind: 'ok', text: res.messageRo });
       }
     } catch (err) {
-      setStatusNotice(err instanceof Error ? err.message : 'Nu am putut adăuga slotul.');
-    } finally {
-      setSlotBusyId(null);
-    }
-  };
-
-  const handleDeleteSlot = async (slotId: string) => {
-    if (!selectedVenue || slotBusyId) return;
-    setSlotBusyId(`del:${slotId}`);
-    setStatusNotice(null);
-    try {
-      await deleteVenueSlot(selectedVenue.id, slotId);
-      setStatusNotice('Slot eliminat.');
-    } catch (err) {
-      setStatusNotice(err instanceof Error ? err.message : 'Nu am putut șterge slotul.');
-    } finally {
-      setSlotBusyId(null);
-    }
-  };
-
-  const handleWalkInSlot = async (slotId: string, capacity: number) => {
-    if (!selectedVenue || slotBusyId) return;
-    setSlotBusyId(`walkin:${slotId}`);
-    setStatusNotice(null);
-    const size = walkInSizeBySlot[slotId] ?? capacity;
-    try {
-      const res = await occupySlotWalkIn(selectedVenue.id, slotId, size);
-      setStatusNotice(
-        `Walk-in înregistrat pe ${res.booking.startHHMM} (${res.booking.groupSize} pers., cod #${res.booking.passCode}).`,
-      );
-    } catch (err) {
-      setStatusNotice(err instanceof Error ? err.message : 'Nu am putut înregistra walk-in.');
-    } finally {
-      setSlotBusyId(null);
-    }
-  };
-
-  const handleCancelNoShow = async (booking: SlotBooking) => {
-    if (slotBusyId) return;
-    setSlotBusyId(`cancel:${booking.id}`);
-    setStatusNotice(null);
-    try {
-      const res = await cancelSlotBooking(booking.id, { role: 'staff' });
-      if (res.triggeredOffers.length > 0) {
-        const offer = res.triggeredOffers[0];
-        setStatusNotice(
-          offer.kind === 'ONE_HOP_SWAP'
-            ? `Slotul ${booking.startHHMM} s-a eliberat! Ofertă Smart Swap trimisă instant către #${offer.flexOldPassCode} și grupul din Standby.`
-            : `Slotul ${booking.startHHMM} s-a eliberat! Ofertă directă trimisă primului grup din Standby.`,
-        );
-      } else {
-        setStatusNotice(`Rezervarea #${booking.passCode} (${booking.startHHMM}) a fost anulată.`);
-      }
-    } catch (err) {
-      setStatusNotice(err instanceof Error ? err.message : 'Anularea a eșuat.');
-    } finally {
-      setSlotBusyId(null);
-    }
-  };
-
-  const handleRunCheckIn = async (codeOverride?: string, presentOverride?: number) => {
-    if (!selectedVenue || checkInSubmitting) return;
-    const targetCode = (codeOverride ?? checkInCode).trim().toUpperCase().replace(/^#/, '');
-    const targetPresent = presentOverride ?? checkInPresentCount;
-    if (!targetCode) {
-      setCheckInFeedback({
+      setOpsFeedback({
         kind: 'err',
-        status: 400,
-        text: 'Introdu codul de 4 caractere (ex. K7M4).',
+        text: err instanceof Error ? err.message : 'Comanda a eșuat.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSetManualHHMM = () => {
+    const mins = parseFestivalHHMMToMinutes(manualClockInput);
+    if (mins === null) {
+      setOpsFeedback({
+        kind: 'err',
+        text: 'Introdu o oră validă între 16:00 și 03:00 (ex: 19:05 sau 00:30).',
       });
       return;
     }
+    void runOpsCommand('clock:manual', async () => {
+      const res = await sendFestivalCommand({
+        type: 'SET_CLOCK',
+        mode: 'FESTIVAL_ANCHOR',
+        setFestivalMinutes: mins,
+      });
+      return { messageRo: res.ok ? res.messageRo : '' };
+    });
+  };
 
-    setCheckInSubmitting(true);
+  const handleVerifyCheckIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = checkInCode.trim();
+    if (!code || busyAction) return;
+    setBusyAction('checkin');
     setCheckInFeedback(null);
     try {
-      const res = await verifyCheckIn({
-        venueId: selectedVenue.id,
-        passCode: targetCode,
-        presentCount: targetPresent,
+      const res = await sendFestivalCommand({
+        type: 'VERIFY_CHECK_IN',
+        passCode: code,
+        verifiedArrivedCount: checkInArrivedCount,
       });
       if (res.ok) {
         setCheckInFeedback({
           kind: 'ok',
-          status: res.status,
-          text: res.messageRo ?? `Check-in validat pentru #${targetCode}.`,
-        });
-      } else {
-        setCheckInFeedback({
-          kind: 'err',
-          status: res.status,
-          text: res.error ?? 'Check-in respins.',
+          status: 200,
+          text: res.messageRo,
         });
       }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Cod respins.';
+      const isDup = msg.toLowerCase().includes('duplicat');
       setCheckInFeedback({
         kind: 'err',
-        status: 500,
-        text: err instanceof Error ? err.message : 'Eroare de conexiune la check-in.',
+        status: isDup ? 409 : 400,
+        text: msg,
       });
     } finally {
-      setCheckInSubmitting(false);
+      setBusyAction(null);
     }
   };
 
-  const notice = (
-    <AnimatePresence>
-      {statusNotice ? (
-        <motion.div
-          key={statusNotice}
-          id={selectedVenue ? 'staff-status-notice' : undefined}
-          role="status"
-          aria-live="polite"
-          initial={motionKit.reduced ? { opacity: 0 } : { opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-          transition={motionKit.glide}
-          className="road-sign sign-blue px-4 py-3 text-[14px] font-bold"
-        >
-          {statusNotice}
-        </motion.div>
-      ) : null}
-    </AnimatePresence>
-  );
+  const kpi = snapshot.kpiSummary;
+  const geminiReady = Boolean(snapshot.opsConfig.geminiConfigured);
 
-  // --- SCREEN B: Selected Venue Live Control Panel ---
-  if (selectedVenue && draft) {
-    const cat = CATEGORY_META[selectedVenue.category];
-    const brand = CATEGORY_BRAND[selectedVenue.category];
-    const CatIcon = CATEGORY_ICON[selectedVenue.category];
-    const preview1 = computeVenueTiming(draft, 1);
-    const preview4 = computeVenueTiming(draft, 4);
-
-    // Quick-select pass chips for this venue (routes + slot bookings)
-    const quickPassChips: Array<{
-      code: string;
-      label: string;
-      groupSize: number;
-      checkedIn: boolean;
-    }> = [];
-    for (const bk of venueBookings) {
-      quickPassChips.push({
-        code: bk.passCode,
-        label: `Slot ${bk.startHHMM}`,
-        groupSize: bk.groupSize,
-        checkedIn: bk.status === 'CHECKED_IN',
-      });
-    }
-    for (const rt of venueActiveRoutes) {
-      const stop = rt.stops.find((s) => s.venueId === selectedVenue.id);
-      if (!stop) continue;
-      quickPassChips.push({
-        code: rt.passCode,
-        label: 'Rută App',
-        groupSize: rt.groupSize,
-        checkedIn: stop.status === 'CHECKED_IN',
-      });
-    }
-
-    return (
-      <div className="min-h-dvh overflow-x-clip pb-16 text-ink">
-        <PaperTicker />
-        <div className="mx-auto w-full max-w-2xl space-y-5 px-4 pt-5">
-          {/* Header */}
-          <header className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                id="staff-back-picker-btn"
-                onClick={() => {
-                  setSelectedVenueId(null);
-                  setStatusNotice(null);
-                  setCheckInFeedback(null);
-                }}
-                className="road-sign sign-paper inline-flex min-h-[44px] items-center gap-2 px-3.5 text-[13px] font-extrabold cursor-pointer active:scale-95"
-              >
-                <IconUTurn size={18} />
-                <span>Schimbă locația</span>
-              </button>
-
-              <div className="relative flex items-center gap-2">
-                <SseBadge connected={connected} />
-                <span className="relative inline-flex">
-                  <PaperBurst trigger={publishBurst} />
-                  <motion.span
-                    key={selectedVenue.isLive ? 'live' : 'off'}
-                    id="staff-venue-status-badge"
-                    initial={motionKit.reduced ? false : { scale: 1.4, rotate: -10, opacity: 0 }}
-                    animate={{ scale: 1, rotate: -3, opacity: 1 }}
-                    transition={motionKit.slap}
-                    className={cn(
-                      'stamp text-[12px]',
-                      selectedVenue.isLive ? 'stamp-green' : '',
-                    )}
-                  >
-                    <LiveBeacon live={selectedVenue.isLive} className={selectedVenue.isLive ? 'bg-ink' : ''} />
-                    {selectedVenue.isLive ? 'LIVE pe hartă' : 'Fără date'}
-                  </motion.span>
-                </span>
-              </div>
-            </div>
-
-            <div className="sticker bg-paper p-4 text-ink">
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-[5px] px-2 py-1 text-[12px] font-extrabold tracking-[0.06em] uppercase ring-[1.5px] ring-ink',
-                  brand.chip,
-                )}
-              >
-                <CatIcon size={14} />
-                {cat.labelRo}
-              </span>
-              <h1 className="mt-2 font-display text-[34px] leading-[1.04] text-ink">
-                {selectedVenue.name}
-              </h1>
-              <p className="mt-1 text-[14px] font-medium text-ink-2">{selectedVenue.tagline}</p>
-            </div>
-
-            {/* Live Verified KPI Strip */}
-            <div
-              id="staff-venue-kpis"
-              className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
-            >
-              <div className="road-sign sign-ink px-3 py-2.5">
-                <p className="text-[10px] font-extrabold tracking-[0.08em] text-paper/75 uppercase">
-                  Queue din App
-                </p>
-                <p
-                  data-testid="kpi-virtual-queue"
-                  className="mt-1 font-mono text-[24px] leading-none font-bold text-paper"
-                >
-                  <FlipNumber value={selectedVenue.virtualQueue} />
-                </p>
-              </div>
-              <div className="road-sign sign-green px-3 py-2.5">
-                <p className="text-[10px] font-extrabold tracking-[0.08em] text-ink/80 uppercase">
-                  Prezență Verificată
-                </p>
-                <p
-                  data-testid="kpi-verified-attendance"
-                  className="mt-1 font-mono text-[24px] leading-none font-bold text-ink"
-                >
-                  <FlipNumber value={selectedVenue.kpis.verifiedAttendance} />
-                </p>
-              </div>
-              <div className="road-sign sign-blue px-3 py-2.5">
-                <p className="text-[10px] font-extrabold tracking-[0.08em] text-paper/85 uppercase">
-                  Recuperate Swap
-                </p>
-                <p
-                  data-testid="kpi-swap-recovered"
-                  className="mt-1 font-mono text-[24px] leading-none font-bold text-paper"
-                >
-                  <FlipNumber value={selectedVenue.kpis.standbySwapRecovered} />
-                </p>
-              </div>
-              <div className="road-sign sign-stop px-3 py-2.5">
-                <p className="text-[10px] font-extrabold tracking-[0.08em] text-paper/85 uppercase">
-                  Duplicate Blocate
-                </p>
-                <p
-                  data-testid="kpi-duplicate-blocked"
-                  className="mt-1 font-mono text-[24px] leading-none font-bold text-paper"
-                >
-                  <FlipNumber value={selectedVenue.kpis.duplicateScansBlocked} />
-                </p>
-              </div>
-            </div>
-          </header>
-
-          {notice}
-
-          {/* 1. Mod de servire (3 real operational modes) */}
-          <Panel title="Mod de servire">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {(
-                [
-                  {
-                    id: 'mode-parallel-btn',
-                    mode: 'PARALLEL_STATIONS' as const,
-                    title: 'Flux continuu / stații paralele',
-                    sub: 'Food, Bar, Toalete, Merch',
-                    icon: <IconQueue size={17} />,
-                  },
-                  {
-                    id: 'mode-batch-btn',
-                    mode: 'BATCH_SESSION' as const,
-                    title: 'Sesiuni pe tură',
-                    sub: 'Roată, ture continue',
-                    icon: <IconUsers size={17} />,
-                  },
-                  {
-                    id: 'mode-slots-btn',
-                    mode: 'TIME_SLOTS' as const,
-                    title: 'Sloturi cu rezervare (Smart Swap)',
-                    sub: 'Video Booth, VR, programări',
-                    icon: <IconCalendar size={17} />,
-                  },
-                ] as const
-              ).map((opt) => {
-                const active = draft.serviceMode === opt.mode;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    id={opt.id}
-                    aria-pressed={active}
-                    onClick={() => applyFieldChange({ serviceMode: opt.mode })}
-                    className={cn(
-                      'min-h-[68px] rounded-[12px] px-3 py-2.5 text-left transition cursor-pointer',
-                      active
-                        ? 'bg-ultramarine text-white ring-[3px] ring-ink'
-                        : 'bg-paper-dim text-ink hover:bg-white',
-                    )}
-                  >
-                    <p className="flex items-center gap-1.5 text-[13px] leading-snug font-extrabold">
-                      {opt.icon}
-                      <span>{opt.title}</span>
-                    </p>
-                    <p className="mt-1 text-[11px] font-semibold opacity-80">{opt.sub}</p>
-                  </button>
-                );
-              })}
-            </div>
-
-            {draft.serviceMode === 'PARALLEL_STATIONS' ? (
-              <div className="space-y-3">
-                <StepperRow
-                  id="input-active-stations"
-                  label="Stații / cabine active simultan (S)"
-                  hint="1 = o singură persoană pe rând; 6 = 6 cabine WC sau case deschise în paralel"
-                  value={draft.activeStations}
-                  min={1}
-                  max={40}
-                  onChange={(activeStations) => applyFieldChange({ activeStations })}
-                />
-
-                <label
-                  htmlFor="toggle-group-order-together"
-                  className="flex min-h-[60px] cursor-pointer items-center justify-between gap-3 rounded-[14px] bg-paper-dim px-3.5 py-3"
-                >
-                  <div>
-                    <p className="text-[14px] font-extrabold">Comandă comună pe grup</p>
-                    <p className="mt-0.5 text-[12px] font-medium text-ink/65">
-                      {draft.groupOrderTogether
-                        ? 'Activ (Food/Bar/Merch): grupul comandă împreună la prima casă liberă.'
-                        : 'Dezactivat (Toalete/Cabine): fiecare persoană ocupă o cabină/stație proprie.'}
-                    </p>
-                  </div>
-                  <input
-                    id="toggle-group-order-together"
-                    type="checkbox"
-                    checked={draft.groupOrderTogether}
-                    onChange={(e) => applyFieldChange({ groupOrderTogether: e.target.checked })}
-                    className="h-6 w-6 shrink-0 cursor-pointer accent-[#2DBE4E]"
-                  />
-                </label>
-              </div>
-            ) : draft.serviceMode === 'BATCH_SESSION' ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <StepperRow
-                  id="input-batch-capacity"
-                  label="Capacitate maximă pe tură (C)"
-                  hint="Ex: 4 locuri (Booth) sau 12 (Roată)"
-                  value={draft.batchCapacity}
-                  min={1}
-                  max={60}
-                  onChange={(batchCapacity) => applyFieldChange({ batchCapacity })}
-                />
-                <StepperRow
-                  id="input-available-spots"
-                  label="Locuri disponibile în tura următoare"
-                  hint={`Între 0 (tură plină) și ${draft.batchCapacity}`}
-                  value={draft.availableSpotsNow}
-                  min={0}
-                  max={draft.batchCapacity}
-                  onChange={(availableSpotsNow) => applyFieldChange({ availableSpotsNow })}
-                />
-              </div>
-            ) : (
-              /* TIME_SLOTS configuration + creator + live slot cards */
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <StepperRow
-                    id="input-slot-capacity"
-                    label="Capacitate / slot (pers.)"
-                    hint="1 grup / slot; nu despărțim grupurile"
-                    value={draft.slotCapacity}
-                    min={1}
-                    max={60}
-                    onChange={(slotCapacity) => applyFieldChange({ slotCapacity })}
-                  />
-                  <StepperRow
-                    id="input-slot-duration"
-                    label="Durată sesiune (min)"
-                    hint="Cutoff check-in automat = start - 3 min"
-                    value={draft.slotDurationMinutes}
-                    min={5}
-                    max={90}
-                    onChange={(slotDurationMinutes) => applyFieldChange({ slotDurationMinutes })}
-                  />
-                </div>
-
-                {/* Slot Creator */}
-                <div className="rounded-[14px] bg-paper-dim p-3.5">
-                  <label
-                    htmlFor="staff-new-slot-time"
-                    className="block text-[13px] font-extrabold"
-                  >
-                    Adaugă slot orar real (16:00 – 03:00)
-                  </label>
-                  <div className="mt-2 flex items-center gap-2">
-                    <input
-                      id="staff-new-slot-time"
-                      type="text"
-                      value={newSlotTime}
-                      onChange={(e) => setNewSlotTime(e.target.value)}
-                      placeholder="19:20"
-                      className="h-12 min-w-0 flex-1 rounded-[12px] bg-white px-3.5 font-mono text-[16px] font-bold text-ink ring-[1.5px] ring-ink/25 focus:outline-none focus-visible:outline-[3px] focus-visible:outline-ultramarine"
-                    />
-                    <button
-                      type="button"
-                      id="staff-add-slot-btn"
-                      disabled={slotBusyId !== null}
-                      onClick={() => void handleAddSlot()}
-                      className="road-sign sign-green inline-flex min-h-[48px] shrink-0 items-center gap-1.5 px-4 text-[14px] font-extrabold cursor-pointer active:scale-[0.98] disabled:opacity-50"
-                    >
-                      <Plus className="h-4 w-4" strokeWidth={3} />
-                      <span>Adaugă slot</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Live Slot Cards */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[12px] font-extrabold tracking-[0.08em] text-ink/70 uppercase">
-                      Sloturi configurate ({selectedVenue.slots.length})
-                    </p>
-                  </div>
-
-                  {selectedVenue.slots.length === 0 ? (
-                    <p className="rounded-[12px] bg-paper-dim p-4 text-center text-[13px] font-semibold text-ink/70">
-                      Niciun slot adăugat încă. Adaugă orele reale (ex. 19:20, 19:50) și
-                      publică locația LIVE.
-                    </p>
-                  ) : (
-                    <div className="space-y-3">
-                      {selectedVenue.slots.map((slot) => {
-                        const booking =
-                          venueBookings.find((b) => b.slotId === slot.id) ?? null;
-                        const isLockedInSwap = lockedSwapSet.has(slot.id);
-                        const walkInSize = walkInSizeBySlot[slot.id] ?? slot.capacity;
-                        const presentCount = booking
-                          ? (slotCheckInCountByBooking[booking.id] ?? booking.groupSize)
-                          : 1;
-
-                        return (
-                          <article
-                            key={slot.id}
-                            data-testid={`staff-slot-card-${slot.startHHMM}`}
-                            className={cn(
-                              'space-y-2.5 rounded-[14px] p-3.5 ring-[2px]',
-                              booking?.status === 'CHECKED_IN'
-                                ? 'bg-arrow-soft ring-ink'
-                                : booking
-                                  ? 'bg-white ring-ink'
-                                  : 'bg-paper-dim ring-ink/25',
-                            )}
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-mono text-[17px] font-bold tabular-nums">
-                                  {slot.startHHMM} – {slot.endHHMM}
-                                </span>
-                                <span className="rounded-[6px] bg-ink/8 px-2 py-0.5 font-mono text-[11px] font-semibold text-ink/75 tabular-nums">
-                                  cutoff {slot.cutoffHHMM} · max {slot.capacity}p
-                                </span>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {isLockedInSwap ? (
-                                  <span
-                                    data-testid={`staff-slot-locked-${slot.startHHMM}`}
-                                    className="inline-flex items-center gap-1 rounded-[6px] bg-signal px-2 py-0.5 font-mono text-[11px] font-bold text-ink ring-[1.5px] ring-ink uppercase"
-                                  >
-                                    <IconLock size={12} />
-                                    Protejat în Swap
-                                  </span>
-                                ) : null}
-
-                                {booking ? (
-                                  <span className="rounded-[6px] bg-ink px-2 py-0.5 font-mono text-[12px] font-bold text-arrow">
-                                    #{booking.passCode}
-                                  </span>
-                                ) : (
-                                  <span className="rounded-[6px] bg-arrow px-2 py-0.5 font-mono text-[11px] font-bold text-ink uppercase">
-                                    Liber
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            {booking ? (
-                              <div className="space-y-2.5">
-                                <div className="flex flex-wrap items-center gap-2 text-[13px] font-bold">
-                                  <span className="rounded-[6px] bg-pink px-2 py-0.5 text-[11px] font-extrabold text-ink">
-                                    {sourceLabelRo(booking.source)}
-                                  </span>
-                                  <span>{booking.groupSize} pers.</span>
-                                  {booking.openToEarlier ? (
-                                    <span className="rounded-[6px] bg-ultramarine px-2 py-0.5 text-[11px] font-bold text-white">
-                                      Deschis mai devreme
-                                    </span>
-                                  ) : null}
-                                  {booking.status === 'CHECKED_IN' ? (
-                                    <span className="inline-flex items-center gap-1 text-arrow-deep">
-                                      <IconCheck size={14} />
-                                      Validat ({booking.verifiedCount}/{booking.groupSize} pers.)
-                                    </span>
-                                  ) : null}
-                                </div>
-
-                                {booking.status === 'ACTIVE' ? (
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <select
-                                      aria-label={`Persoane prezente pentru #${booking.passCode}`}
-                                      value={presentCount}
-                                      onChange={(e) =>
-                                        setSlotCheckInCountByBooking((prev) => ({
-                                          ...prev,
-                                          [booking.id]: Number(e.target.value),
-                                        }))
-                                      }
-                                      className="h-11 rounded-[10px] bg-paper-dim px-2.5 font-mono text-[13px] font-bold text-ink ring-[1.5px] ring-ink/25"
-                                    >
-                                      {Array.from(
-                                        { length: booking.groupSize },
-                                        (_, i) => i + 1,
-                                      ).map((n) => (
-                                        <option key={n} value={n}>
-                                          {n}/{booking.groupSize} pers.
-                                        </option>
-                                      ))}
-                                    </select>
-
-                                    <button
-                                      type="button"
-                                      data-testid={`staff-slot-checkin-${slot.startHHMM}`}
-                                      disabled={checkInSubmitting}
-                                      onClick={() =>
-                                        void handleRunCheckIn(booking.passCode, presentCount)
-                                      }
-                                      className="road-sign sign-green inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-3 text-[13px] font-extrabold cursor-pointer active:scale-[0.98]"
-                                    >
-                                      <IconCheck size={15} />
-                                      Check-in ({presentCount} pers.)
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      data-testid={`staff-slot-cancel-${slot.startHHMM}`}
-                                      disabled={slotBusyId !== null}
-                                      onClick={() => void handleCancelNoShow(booking)}
-                                      className="road-sign sign-stop inline-flex min-h-[44px] items-center justify-center px-3 text-[13px] font-extrabold cursor-pointer active:scale-[0.98] disabled:opacity-50"
-                                    >
-                                      Anulează / No-Show
-                                    </button>
-                                  </div>
-                                ) : null}
-                              </div>
-                            ) : (
-                              <div className="flex flex-wrap items-center gap-2">
-                                <select
-                                  aria-label={`Număr persoane walk-in pentru ${slot.startHHMM}`}
-                                  value={walkInSize}
-                                  onChange={(e) =>
-                                    setWalkInSizeBySlot((prev) => ({
-                                      ...prev,
-                                      [slot.id]: Number(e.target.value),
-                                    }))
-                                  }
-                                  className="h-11 rounded-[10px] bg-white px-2.5 font-mono text-[13px] font-bold text-ink ring-[1.5px] ring-ink/25"
-                                >
-                                  {Array.from(
-                                    { length: slot.capacity },
-                                    (_, i) => i + 1,
-                                  ).map((n) => (
-                                    <option key={n} value={n}>
-                                      {n} pers.
-                                    </option>
-                                  ))}
-                                </select>
-
-                                <button
-                                  type="button"
-                                  data-testid={`staff-slot-walkin-${slot.startHHMM}`}
-                                  disabled={slotBusyId !== null}
-                                  onClick={() => void handleWalkInSlot(slot.id, slot.capacity)}
-                                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-ink px-3 text-[13px] font-extrabold text-paper cursor-pointer active:scale-[0.98] disabled:opacity-50"
-                                >
-                                  <Plus className="h-4 w-4" strokeWidth={3} />
-                                  Ocupă Walk-in ({walkInSize}p)
-                                </button>
-
-                                <button
-                                  type="button"
-                                  aria-label={`Șterge slotul ${slot.startHHMM}`}
-                                  disabled={slotBusyId !== null}
-                                  onClick={() => void handleDeleteSlot(slot.id)}
-                                  className="inline-flex h-11 w-11 items-center justify-center rounded-[10px] bg-ink/10 text-ink hover:bg-stop hover:text-ink cursor-pointer disabled:opacity-50"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
-                              </div>
-                            )}
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Live Standby & Active Swap Offers for this venue */}
-                {venueStandby.length > 0 || venueOffers.length > 0 ? (
-                  <div className="space-y-2.5 rounded-[14px] bg-ink p-3.5 text-paper">
-                    <p className="flex items-center gap-1.5 text-[12px] font-extrabold tracking-[0.08em] text-signal uppercase">
-                      <IconSwap size={15} />
-                      Standby &amp; Smart Swap Live
-                    </p>
-
-                    {venueOffers.map((o) => (
-                      <div
-                        key={o.id}
-                        data-testid="staff-pending-swap"
-                        className="rounded-[10px] bg-ultramarine p-3 text-[13px] font-bold text-white"
-                      >
-                        <p>
-                          {o.kind === 'ONE_HOP_SWAP'
-                            ? `Rocadă în curs: #${o.flexOldPassCode} (${o.laterSlotStartHHMM} → ${o.openSlotStartHHMM}) + Standby (→ ${o.laterSlotStartHHMM})`
-                            : `Ofertă directă Standby → ${o.openSlotStartHHMM}`}
-                        </p>
-                        <p className="mt-1 font-mono text-[11px] text-white/85">
-                          {o.kind === 'ONE_HOP_SWAP'
-                            ? `Confirmare grup flexibil: ${o.flexAccepted ? 'DA' : 'în așteptare'} · Confirmare Standby: ${o.standbyAccepted ? 'DA' : 'în așteptare'}`
-                            : `Confirmare Standby: ${o.standbyAccepted ? 'DA' : 'în așteptare'}`}
-                        </p>
-                      </div>
-                    ))}
-
-                    {venueStandby.map((req, idx) => (
-                      <div
-                        key={req.id}
-                        className="flex items-center justify-between gap-2 rounded-[10px] bg-white/10 px-3 py-2 text-[12px] font-bold"
-                      >
-                        <span className="flex items-center gap-1.5">
-                          <IconBell size={13} className="text-pink" />
-                          FIFO #{idx + 1} · {req.groupSize} pers. · după{' '}
-                          {formatFestivalMinutes(req.availableFromMinutes)} din{' '}
-                          {getZoneAnchor(req.originZone).shortLabel}
-                          {req.nextStage ? ` → ${req.nextStage}` : ''}
-                        </span>
-                        <span className="rounded-[5px] bg-paper px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink uppercase">
-                          {req.status === 'OFFERED' ? 'Ofertă' : 'Standby'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </Panel>
-
-          {/* Continuous / Batch panels only when NOT in TIME_SLOTS mode */}
-          {draft.serviceMode !== 'TIME_SLOTS' ? (
-            <>
-              <Panel title="Cozi în timp real (persoane)">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <StepperRow
-                    id="input-physical-queue"
-                    label="Coadă fizică la locație"
-                    hint="Oamenii aflați fizic la coadă acum"
-                    value={draft.physicalQueue}
-                    min={0}
-                    max={500}
-                    bigSteps
-                    onChange={(physicalQueue) => applyFieldChange({ physicalQueue })}
-                  />
-                  <StepperRow
-                    id="input-virtual-queue"
-                    label="În queue virtual din aplicație"
-                    hint="Crește automat cu +G când fanii pornesc ruta spre tine"
-                    value={draft.virtualQueue}
-                    min={0}
-                    max={500}
-                    bigSteps
-                    onChange={(virtualQueue) => applyFieldChange({ virtualQueue })}
-                  />
-                </div>
-              </Panel>
-
-              <Panel title="Timpi de operare (minute)">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <StepperRow
-                    id="input-service-minutes"
-                    label="Timp per comandă / persoană / tură"
-                    hint="Ex: 3 min burger/WC, 10 min video booth"
-                    value={draft.serviceMinutes}
-                    min={1}
-                    max={90}
-                    onChange={(serviceMinutes) => applyFieldChange({ serviceMinutes })}
-                  />
-                  <StepperRow
-                    id="input-dwell-minutes"
-                    label="Timp extra la locație (mâncat / chill)"
-                    hint="Ex: 12 min la restaurant, 0 min la toaletă/takeaway"
-                    value={draft.dwellMinutes}
-                    min={0}
-                    max={120}
-                    onChange={(dwellMinutes) => applyFieldChange({ dwellMinutes })}
-                  />
-                </div>
-              </Panel>
-
-              <section id="staff-live-preview-box" className="road-sign sign-pink-soft space-y-3 p-4">
-                <p className="flex items-center gap-2 text-[13px] font-extrabold tracking-[0.08em] text-ink uppercase">
-                  <IconClock size={16} />
-                  Timp estimat la locație (fără drumul pe jos)
-                </p>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  {[
-                    { label: '1 persoană', t: preview1 },
-                    { label: 'Grup de 4 persoane', t: preview4 },
-                  ].map(({ label, t }) => (
-                    <div key={label} className="rounded-[12px] border-2 border-ink bg-ink px-3.5 py-3 text-paper">
-                      <p className="text-[12px] font-bold text-paper/75">{label}</p>
-                      <p className="mt-1 font-mono text-[34px] leading-none font-bold text-pink">
-                        <FlipNumber value={t.venueStayMinutes} />
-                        <span className="ml-1 font-sans text-[15px] font-extrabold text-paper">min</span>
-                      </p>
-                      <p className="mt-1.5 font-mono text-[12px] font-semibold text-paper/80 tabular-nums">
-                        Coadă {t.queueWaitMinutes}m + Comandă/Intrare {t.groupServiceMinutes}m
-                        {t.dwellMinutes > 0 ? ` + Stat ${t.dwellMinutes}m` : ''}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </>
-          ) : null}
-
-          {/* Unified Check-in Verificat & Anti-Duplicat Panel */}
-          <Panel id="staff-checkin-panel" title="Check-in Verificat & Anti-Duplicat">
-            <p className="text-[13px] font-medium text-ink/75">
-              Validează codul unic de 4 caractere (atât pentru rute multi-stop cât și pentru
-              rezervări pe slot). Re-scanarea unui cod validat este blocată automat (HTTP 409).
-            </p>
-
-            {quickPassChips.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-extrabold tracking-[0.06em] text-ink/65 uppercase">
-                  Coduri aici:
-                </span>
-                {quickPassChips.map((chip) => (
-                  <button
-                    key={chip.code}
-                    type="button"
-                    onClick={() => {
-                      setCheckInCode(chip.code);
-                      setCheckInPresentCount(chip.groupSize);
-                    }}
-                    className={cn(
-                      'inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] px-2.5 font-mono text-[12px] font-bold cursor-pointer active:scale-95',
-                      chip.checkedIn
-                        ? 'bg-arrow-soft text-ink ring-[1.5px] ring-ink'
-                        : 'bg-ink text-paper',
-                    )}
-                  >
-                    <IconTicket size={13} />
-                    <span>#{chip.code}</span>
-                    <span className="opacity-70">
-                      ({chip.label}{chip.checkedIn ? ' · validat' : ''})
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto]">
-              <input
-                id="staff-checkin-code-input"
-                type="text"
-                maxLength={6}
-                value={checkInCode}
-                onChange={(e) => setCheckInCode(e.target.value.toUpperCase())}
-                placeholder="Cod pass (ex. K7M4)"
-                aria-label="Cod pass de 4 caractere"
-                className="h-12 rounded-[12px] bg-white px-3.5 font-mono text-[16px] font-bold tracking-[0.08em] text-ink uppercase ring-[1.5px] ring-ink/25 focus:outline-none focus-visible:outline-[3px] focus-visible:outline-ultramarine"
-              />
-
-              <select
-                id="staff-checkin-present-select"
-                aria-label="Număr persoane prezente"
-                value={checkInPresentCount}
-                onChange={(e) => setCheckInPresentCount(Number(e.target.value))}
-                className="h-12 rounded-[12px] bg-paper-dim px-3 font-mono text-[14px] font-bold text-ink ring-[1.5px] ring-ink/25"
-              >
-                {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                  <option key={n} value={n}>
-                    {n} {n === 1 ? 'persoană' : 'pers.'} prez.
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                id="staff-checkin-submit-btn"
-                disabled={checkInSubmitting}
-                onClick={() => void handleRunCheckIn()}
-                className="road-sign sign-green inline-flex min-h-[48px] items-center justify-center gap-1.5 px-4 text-[14px] font-extrabold cursor-pointer active:scale-[0.98] disabled:opacity-50"
-              >
-                <IconShield size={16} />
-                <span>{checkInSubmitting ? 'Verific...' : 'Validează Check-in'}</span>
-              </button>
-            </div>
-
-            {checkInFeedback ? (
-              <div
-                data-testid="staff-checkin-feedback"
-                data-status={checkInFeedback.status}
-                role={checkInFeedback.kind === 'err' ? 'alert' : 'status'}
-                className={cn(
-                  'flex items-start gap-2 rounded-[12px] px-3.5 py-3 text-[14px] font-bold',
-                  checkInFeedback.kind === 'ok'
-                    ? 'bg-arrow-soft text-ink ring-[2px] ring-ink'
-                    : 'bg-stop text-ink ring-[2px] ring-ink',
-                )}
-              >
-                {checkInFeedback.kind === 'ok' ? (
-                  <IconCheck size={18} className="mt-0.5 shrink-0" />
-                ) : (
-                  <IconStop size={18} className="mt-0.5 shrink-0" />
-                )}
-                <span>{checkInFeedback.text}</span>
-              </div>
-            ) : null}
-          </Panel>
-
-          {/* 5. Publish / stop live */}
-          <div className="flex flex-col gap-3 sm:flex-row">
-            {!selectedVenue.isLive ? (
-              <button
-                type="button"
-                id="staff-publish-live-btn"
-                disabled={saving}
-                onClick={() => void handlePublishLive()}
-                className="road-sign sign-green inline-flex min-h-[58px] flex-1 items-center justify-center gap-2 px-5 text-[16px] font-extrabold transition-transform hover:-translate-y-0.5 active:scale-[0.985] disabled:opacity-50 cursor-pointer"
-              >
-                <CheckCircle2 className="h-5 w-5" strokeWidth={2.6} />
-                <span>{saving ? 'Se publică...' : 'Publică datele live pe hartă'}</span>
-              </button>
-            ) : (
-              <>
-                <div className="inline-flex min-h-[54px] flex-1 items-center justify-center gap-2 rounded-[12px] border-2 border-ink bg-arrow-soft px-4 text-[14px] font-extrabold text-ink">
-                  <LiveBeacon live className="bg-arrow-deep" />
-                  <span>LIVE: modificările ajung instant la clienți</span>
-                </div>
-                <button
-                  type="button"
-                  id="staff-unpublish-btn"
-                  disabled={saving}
-                  onClick={() => void handleStopLive()}
-                  className="road-sign sign-stop inline-flex min-h-[54px] items-center justify-center gap-2 px-4 text-[14px] font-extrabold active:scale-[0.98] cursor-pointer"
-                >
-                  <Power className="h-5 w-5" strokeWidth={2.6} />
-                  <span>Oprește datele live</span>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // --- SCREEN A: Venue Picker Grid (Strict Cold Start, ZERO Demo Buttons) ---
   return (
     <div className="min-h-dvh overflow-x-clip pb-16 text-ink">
       <PaperTicker />
-      <div className="mx-auto w-full max-w-5xl space-y-7 px-4 pt-6">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-3">
-              <LogoSticker width={150} />
-              <SseBadge connected={connected} testId="staff-sse-indicator" />
+
+      <main className="mx-auto w-full max-w-5xl space-y-5 px-4 pt-4">
+        {/* Top Brand & Sync Header */}
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <LogoSticker width={128} />
+            <div>
+              <BubbleText as="h1" className="text-[28px] leading-none sm:text-[34px]">
+                Consolă Operațională &amp; Solver
+              </BubbleText>
+              <p className="mt-1 font-mono text-[12px] font-bold text-ink-2">
+                {liveCount}/{venues.length} LOCAȚII LIVE · CEAS {liveClock.hhmmss}
+              </p>
             </div>
-            <BubbleText as="h1" className="mt-4 text-[38px] leading-[1.04] sm:text-[46px]">
-              Panou locații & coadă live
-            </BubbleText>
-            <p className="mt-2 max-w-[56ch] text-[15px] leading-relaxed font-medium text-ink-2">
-              Alege locația ta din festival ca să publici timpii, coada sau sloturile cu
-              rezervare în timp real pe telefoanele fanilor ·{' '}
-              <span className="font-mono font-bold text-ultramarine">
-                <FlipNumber value={liveCount} />/{venues.length}
-              </span>{' '}
-              locații LIVE.
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={cn(
+                'stamp text-[11px]',
+                geminiReady
+                  ? 'stamp-green'
+                  : 'border-ink bg-paper-dim text-ink',
+              )}
+            >
+              {geminiReady
+                ? 'GEMINI 3.8 FLASH ACTIV'
+                : 'AI: MOD LOCAL DETERMINIST'}
+            </span>
+            <span
+              data-testid="staff-sse-badge"
+              className={cn(
+                'stamp text-[12px]',
+                connected ? 'stamp-green' : 'border-ink bg-pink-soft text-ink',
+              )}
+            >
+              <LiveBeacon
+                live={connected}
+                className={connected ? 'bg-ink' : 'bg-pink-deep'}
+              />
+              <span>{connected ? 'LIVE SYNC' : 'SYNC...'}</span>
+            </span>
+          </div>
+        </header>
+
+        {!geminiReady ? (
+          <div
+            data-testid="staff-gemini-demo-setup-note"
+            className="rounded-[12px] border-2 border-dashed border-ink/40 bg-paper px-4 py-2.5 text-[12.5px] leading-snug font-semibold text-ink-2"
+          >
+            <strong className="font-extrabold text-ink">
+              Pentru demo (cheie Gemini API):
+            </strong>{' '}
+            adaugă <code className="font-mono font-bold text-ink">GEMINI_API_KEY=cheia_ta</code> în fișierul{' '}
+            <code className="font-mono font-bold text-ink">.env.local</code> din rădăcina proiectului (fișierul este deja inclus în{' '}
+            <code className="font-mono font-bold text-ink">.gitignore</code> și nu se urcă pe GitHub). Serverul detectează cheia automat fără restart și comută din modul local determinist pe{' '}
+            <strong className="text-ink">Gemini 3.8 Flash</strong>.
+          </div>
+        ) : null}
+
+        {opsFeedback ? (
+          <div
+            role={opsFeedback.kind === 'err' ? 'alert' : 'status'}
+            className={cn(
+              'rounded-[12px] border-2 border-ink px-4 py-2.5 text-[13px] font-extrabold',
+              opsFeedback.kind === 'ok'
+                ? 'bg-arrow-soft text-ink'
+                : 'bg-pink-soft text-ink',
+            )}
+          >
+            {opsFeedback.text}
+          </div>
+        ) : null}
+
+        {/* 1. Sponsor Attribution & Redistribution KPI Strip */}
+        <section
+          aria-label="Indicatori Live Redistribuire și Prezență"
+          className="grid grid-cols-2 gap-2.5 sm:grid-cols-5"
+        >
+          <div className="road-sign sign-paper p-3">
+            <p className="text-[11px] font-extrabold text-ink-2 uppercase">
+              Locuri Rezervate
+            </p>
+            <p
+              data-testid="kpi-booked-seats"
+              className="mt-1 font-mono text-[26px] leading-none font-bold"
+            >
+              <FlipNumber value={kpi.totalBookedSeats} />
+            </p>
+            <p className="mt-1 text-[10.5px] font-semibold text-ink-3">
+              Total în rezervări active
             </p>
           </div>
 
-          <button
-            type="button"
-            id="staff-reset-all-btn"
-            disabled={resetting}
-            onClick={() => void handleResetAll()}
-            className="road-sign sign-stop inline-flex min-h-[48px] items-center gap-2 px-4 text-[14px] font-extrabold active:scale-[0.97] disabled:opacity-50 cursor-pointer"
-          >
-            <RotateCcw className="h-4 w-4" strokeWidth={2.6} />
-            <span>{resetting ? 'Se resetează...' : 'Reset toate locațiile la 0 date'}</span>
-          </button>
-        </header>
+          <div className="road-sign sign-blue p-3">
+            <p className="text-[11px] font-extrabold uppercase opacity-90">
+              Prezență Verificată
+            </p>
+            <p
+              data-testid="kpi-verified-arrived"
+              className="mt-1 font-mono text-[26px] leading-none font-bold"
+            >
+              <FlipNumber value={kpi.verifiedArrivedHeadcount} />
+            </p>
+            <p className="mt-1 text-[10.5px] font-semibold opacity-80">
+              Sosiri reale (cod scanat)
+            </p>
+          </div>
 
-        {notice}
+          <div className="road-sign sign-paper p-3">
+            <p className="text-[11px] font-extrabold text-ink-2 uppercase">
+              Walk-In Direct
+            </p>
+            <p
+              data-testid="kpi-walkin-seats"
+              className="mt-1 font-mono text-[26px] leading-none font-bold"
+            >
+              <FlipNumber value={kpi.walkInDirectSeats} />
+            </p>
+            <p className="mt-1 text-[10.5px] font-semibold text-ink-3">
+              Prioritate la intrare (0 swap)
+            </p>
+          </div>
 
-        <div className="space-y-8">
-          {CATEGORY_ORDER.map((catId) => {
-            const meta = CATEGORY_META[catId];
-            const brand = CATEGORY_BRAND[catId];
-            const Icon = CATEGORY_ICON[catId];
-            const catVenues = venues.filter((v) => v.category === catId);
+          <div className="road-sign sign-green p-3">
+            <p className="text-[11px] font-extrabold uppercase">
+              Recuperate Swap
+            </p>
+            <p
+              data-testid="kpi-swap-recovered"
+              className="mt-1 font-mono text-[26px] leading-none font-bold"
+            >
+              <FlipNumber value={kpi.recoveredByDynamicSwapSeats} />
+            </p>
+            <p className="mt-1 text-[10.5px] font-semibold text-ink/80">
+              Strict prin rocadă dinamică
+            </p>
+          </div>
 
-            return (
-              <section key={catId} className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <h2
-                    className={cn(
-                      'road-sign inline-flex items-center gap-2 px-3 py-1.5 text-[14px] font-extrabold',
-                      `sign-${brand.tone}`,
-                    )}
-                  >
-                    <Icon size={18} />
-                    {meta.labelRo}
-                  </h2>
-                  <span className="font-mono text-[13px] font-bold text-ink-2 tabular-nums">
-                    {catVenues.filter((v) => v.isLive).length}/{catVenues.length} LIVE
-                  </span>
+          <div className="road-sign sign-pink-soft col-span-2 p-3 sm:col-span-1">
+            <p className="text-[11px] font-extrabold uppercase">
+              Scanări Dublate Blocate
+            </p>
+            <p
+              data-testid="kpi-duplicates-blocked"
+              className="mt-1 font-mono text-[26px] leading-none font-bold"
+            >
+              <FlipNumber value={kpi.duplicateScansBlocked} />
+            </p>
+            <p className="mt-1 text-[10.5px] font-semibold text-ink-2">
+              Protecție anti-duplicat
+            </p>
+          </div>
+        </section>
+
+        {/* 2. Global Ops & Manual Demo Controls (with explicit helper notes underneath each!) */}
+        <div className="grid gap-4 md:grid-cols-2">
+          {/* Clock & Seed Modes */}
+          <Panel title="Ceasul Festivalului &amp; Stare Inițială" id="ops-clock-panel">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-paper-dim p-3">
+              <div>
+                <p className="text-[11px] font-extrabold text-ink-2 uppercase">
+                  Ora activă în festival
+                </p>
+                <p
+                  data-testid="staff-clock-readout"
+                  className="font-mono text-[26px] leading-none font-bold tabular-nums"
+                >
+                  {liveClock.hhmmss}
+                </p>
+              </div>
+              <span className="rounded-[8px] border-[1.5px] border-ink bg-paper px-2.5 py-1 font-mono text-[11px] font-bold">
+                {snapshot.clock.mode === 'WALL_CLOCK'
+                  ? 'ORA REALĂ BUCUREȘTI'
+                  : 'ANCORĂ DEMO LIVE'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  void runOpsCommand('clk:-15', async () => {
+                    const r = await sendFestivalCommand({
+                      type: 'SET_CLOCK',
+                      deltaMinutes: -15,
+                    });
+                    return { messageRo: r.ok ? r.messageRo : '' };
+                  })
+                }
+                className="road-sign sign-paper min-h-[40px] px-2.5 font-mono text-[12px] font-bold cursor-pointer"
+              >
+                -15m
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void runOpsCommand('clk:+5', async () => {
+                    const r = await sendFestivalCommand({
+                      type: 'SET_CLOCK',
+                      deltaMinutes: 5,
+                    });
+                    return { messageRo: r.ok ? r.messageRo : '' };
+                  })
+                }
+                className="road-sign sign-paper min-h-[40px] px-2.5 font-mono text-[12px] font-bold cursor-pointer"
+              >
+                +5m
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void runOpsCommand('clk:+15', async () => {
+                    const r = await sendFestivalCommand({
+                      type: 'SET_CLOCK',
+                      deltaMinutes: 15,
+                    });
+                    return { messageRo: r.ok ? r.messageRo : '' };
+                  })
+                }
+                className="road-sign sign-paper min-h-[40px] px-2.5 font-mono text-[12px] font-bold cursor-pointer"
+              >
+                +15m
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void runOpsCommand('clk:1905', async () => {
+                    const r = await sendFestivalCommand({
+                      type: 'SET_CLOCK',
+                      mode: 'FESTIVAL_ANCHOR',
+                      setFestivalMinutes: 1145,
+                    });
+                    return { messageRo: r.ok ? r.messageRo : '' };
+                  })
+                }
+                className="road-sign sign-blue min-h-[40px] px-3 font-mono text-[12px] font-bold cursor-pointer"
+              >
+                19:05 (Prime-Time)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void runOpsCommand('clk:wall', async () => {
+                    const r = await sendFestivalCommand({
+                      type: 'SET_CLOCK',
+                      mode: 'WALL_CLOCK',
+                    });
+                    return { messageRo: r.ok ? r.messageRo : '' };
+                  })
+                }
+                className="road-sign sign-paper min-h-[40px] px-3 text-[12px] font-extrabold cursor-pointer"
+              >
+                Ora Reală București
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={manualClockInput}
+                onChange={(e) => setManualClockInput(e.target.value)}
+                placeholder="19:05"
+                aria-label="Setează manual ora festivalului HH:MM"
+                className="h-11 w-28 rounded-[10px] border-2 border-ink bg-white px-3 font-mono text-[16px] font-bold text-ink"
+              />
+              <button
+                type="button"
+                onClick={handleSetManualHHMM}
+                className="road-sign sign-paper inline-flex h-11 items-center gap-1.5 px-3 text-[13px] font-extrabold cursor-pointer"
+              >
+                <IconClock size={15} />
+                Setează ora HH:MM
+              </button>
+            </div>
+            <DemoNote text="În afara orelor de seară, ceasul pornește automat la 19:05 și avansează secundă cu secundă. Îl poți muta manual aici pentru a testa fereastra de check-in (T−3 min) în orice moment al zilei." />
+
+            {/* Ambient Auto-Response Toggle */}
+            <div className="pt-2">
+              <div className="flex items-center justify-between gap-3 rounded-[12px] bg-paper-dim p-3">
+                <div>
+                  <p className="text-[13px] font-extrabold">
+                    Răspuns automat grupuri ambientale
+                  </p>
+                  <p className="text-[11.5px] font-medium text-ink-2">
+                    Grupurile nepreluate pe telefon răspund în ~4.5s
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  data-testid="toggle-ambient-auto-btn"
+                  onClick={() =>
+                    void runOpsCommand('ambient:toggle', async () => {
+                      const r = await sendFestivalCommand({
+                        type: 'SET_AMBIENT_AUTO_RESPONSE',
+                        enabled: !snapshot.opsConfig.ambientAutoResponse,
+                      });
+                      return { messageRo: r.ok ? r.messageRo : '' };
+                    })
+                  }
+                  className={cn(
+                    'road-sign min-h-[42px] px-3.5 font-mono text-[12px] font-extrabold cursor-pointer',
+                    snapshot.opsConfig.ambientAutoResponse
+                      ? 'sign-green'
+                      : 'sign-paper',
+                  )}
+                >
+                  {snapshot.opsConfig.ambientAutoResponse ? 'PORNIT' : 'OPRIT'}
+                </button>
+              </div>
+              <DemoNote text="Lasă-l PORNIT dacă demonstrezi singur (grupul deja rezervat din festival acceptă automat mutarea mai devreme după ~4.5s). Oprește-l dacă vrei să aprobi manual ambele grupuri pe două telefoane/tab-uri." />
+            </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {catVenues.map((venue) => {
-                    const totalQ = venue.physicalQueue + venue.virtualQueue;
-                    const modePill =
-                      venue.serviceMode === 'TIME_SLOTS'
-                        ? `${venue.slots.length} sloturi · max ${venue.slotCapacity}p`
-                        : venue.serviceMode === 'PARALLEL_STATIONS'
-                          ? `S=${venue.activeStations} stații`
-                          : `C=${venue.batchCapacity} loc/tură`;
+            {/* Reset Live vs Cold Start */}
+            <div className="pt-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="reseed-live-btn"
+                  onClick={() =>
+                    void runOpsCommand('reset:live', async () => {
+                      const r = await sendFestivalCommand({
+                        type: 'RESET_LIVE_FESTIVAL',
+                      });
+                      return { messageRo: r.ok ? r.messageRo : '' };
+                    })
+                  }
+                  className="road-sign sign-green inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3 text-[13px] font-extrabold cursor-pointer"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Re-Seed Live (19:05)
+                </button>
+                <button
+                  type="button"
+                  data-testid="cold-start-reset-btn"
+                  onClick={() =>
+                    void runOpsCommand('reset:cold', async () => {
+                      const r = await sendFestivalCommand({
+                        type: 'RESET_COLD_START',
+                      });
+                      return { messageRo: r.ok ? r.messageRo : '' };
+                    })
+                  }
+                  className="road-sign sign-paper inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3 text-[13px] font-extrabold cursor-pointer"
+                >
+                  <Power className="h-4 w-4" />
+                  Cold Start (0 live)
+                </button>
+              </div>
+              <DemoNote text="„Re-Seed Live (19:05)” readuce instant toate cele 14 locații și rezervările inițiale pentru o demonstrație nouă. De asemenea, adaugă `GEMINI_API_KEY=...` în `.env.local` înainte de pitch pentru modul Gemini 3.8 Flash." />
+            </div>
+          </Panel>
 
-                    return (
+          {/* Stage Delays, Concert Shifts & Unified Check-In Verifier */}
+          <div className="space-y-4">
+            <Panel
+              title="Întârzieri Scene &amp; Mutări Concerte (Break Tests)"
+              id="ops-stage-delays-panel"
+            >
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  data-testid="preset-side-delay-15"
+                  onClick={() =>
+                    void runOpsCommand('ov:side15', async () => {
+                      const r = await sendFestivalCommand({
+                        type: 'SET_STAGE_OVERRIDE',
+                        kind: 'STAGE_DELAY',
+                        stage: 'Side Stage',
+                        delayMinutes: 15,
+                      });
+                      return { messageRo: r.ok ? r.messageRo : '' };
+                    })
+                  }
+                  className="road-sign sign-pink-soft min-h-[42px] px-3 text-[12px] font-extrabold cursor-pointer"
+                >
+                  Side Stage +15 min întârziere
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="preset-travis-earlier"
+                  onClick={() =>
+                    void runOpsCommand('ov:travis2015', async () => {
+                      const r = await sendFestivalCommand({
+                        type: 'SET_STAGE_OVERRIDE',
+                        kind: 'SET_TIME',
+                        setId: 'travis-wave',
+                        startMinutes: 1215, // 20:15 instead of 20:30
+                        noteRo: 'TRAVIS WAVE mutat la 20:15',
+                      });
+                      return { messageRo: r.ok ? r.messageRo : '' };
+                    })
+                  }
+                  className="road-sign sign-pink-soft min-h-[42px] px-3 text-[12px] font-extrabold cursor-pointer"
+                >
+                  Mută TRAVIS WAVE la 20:15
+                </button>
+
+                {Object.keys(snapshot.stageOverrides).length > 0 ? (
+                  <button
+                    type="button"
+                    data-testid="clear-stage-overrides-btn"
+                    onClick={() =>
+                      void runOpsCommand('ov:clear', async () => {
+                        const r = await sendFestivalCommand({
+                          type: 'SET_STAGE_OVERRIDE',
+                          kind: 'CLEAR_ALL',
+                        });
+                        return { messageRo: r.ok ? r.messageRo : '' };
+                      })
+                    }
+                    className="road-sign sign-paper min-h-[42px] px-3 text-[12px] font-extrabold cursor-pointer"
+                  >
+                    Șterge întârzierile
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <select
+                  value={delayStage}
+                  onChange={(e) => setDelayStage(e.target.value as FestivalStage)}
+                  className="h-11 rounded-[10px] border-2 border-ink bg-white px-2.5 text-[14px] font-bold"
+                >
+                  <option value="Side Stage">Side Stage</option>
+                  <option value="Main Stage">Main Stage</option>
+                  <option value="Pulse Stage">Pulse Stage</option>
+                </select>
+                <input
+                  type="number"
+                  value={delayMinutesInput}
+                  min={-45}
+                  max={90}
+                  onChange={(e) =>
+                    setDelayMinutesInput(Number(e.target.value) || 0)
+                  }
+                  className="h-11 w-20 rounded-[10px] border-2 border-ink bg-white px-2 text-center font-mono text-[16px] font-bold"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    void runOpsCommand('ov:custom', async () => {
+                      const r = await sendFestivalCommand({
+                        type: 'SET_STAGE_OVERRIDE',
+                        kind: 'STAGE_DELAY',
+                        stage: delayStage,
+                        delayMinutes: delayMinutesInput,
+                      });
+                      return { messageRo: r.ok ? r.messageRo : '' };
+                    })
+                  }
+                  className="road-sign sign-blue h-11 px-3 text-[12px] font-extrabold cursor-pointer"
+                >
+                  Aplică decalaj (min)
+                </button>
+              </div>
+
+              {Object.values(snapshot.stageOverrides).length > 0 ? (
+                <ul className="space-y-1 rounded-[10px] bg-pink-soft p-2.5 text-[12px] font-bold">
+                  {Object.values(snapshot.stageOverrides).map((ov) => (
+                    <li key={ov.key}>• Activ: {ov.noteRo ?? ov.key}</li>
+                  ))}
+                </ul>
+              ) : null}
+
+              <DemoNote text="Folosește aceste butoane pentru break-tests: dacă muți TRAVIS WAVE mai devreme la 20:15 sau întârzii Side Stage cu +15 min în timpul unei oferte, oferta nesigură este retrasă automat, iar rezervările existente rămân intacte." />
+            </Panel>
+
+            {/* Unified Check-In Pass Code Verifier */}
+            <Panel
+              title="Verificare Cod Bilet &amp; Prezență Reală (Check-In)"
+              id="ops-checkin-panel"
+            >
+              <form onSubmit={(e) => void handleVerifyCheckIn(e)} className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    data-testid="staff-checkin-code-input"
+                    value={checkInCode}
+                    onChange={(e) => setCheckInCode(e.target.value)}
+                    placeholder="Ex: SR-MVBE-XXXX sau ultimele 4 caractere"
+                    className="h-11 min-w-[180px] flex-1 rounded-[10px] border-2 border-ink bg-white px-3 font-mono text-[16px] font-bold uppercase"
+                  />
+                  <div className="flex items-center gap-1 rounded-[10px] border-2 border-ink bg-paper-dim px-2 py-1">
+                    <span className="text-[11px] font-extrabold text-ink-2">
+                      Sosiți:
+                    </span>
+                    {[1, 2, 3, 4, 5, 6].map((n) => (
                       <button
-                        key={venue.id}
+                        key={n}
                         type="button"
-                        id={`staff-pick-${venue.id}`}
-                        onClick={() => handleSelectVenue(venue)}
+                        data-testid={`checkin-count-btn-${n}`}
+                        onClick={() => setCheckInArrivedCount(n)}
                         className={cn(
-                          'sticker flex flex-col justify-between p-4 text-left text-ink transition-transform hover:-translate-y-0.5 active:scale-[0.985] cursor-pointer',
-                          venue.isLive ? 'bg-paper' : 'bg-paper-dim',
+                          'h-8 w-8 rounded-[7px] font-mono text-[13px] font-bold cursor-pointer',
+                          checkInArrivedCount === n
+                            ? 'bg-ink text-arrow'
+                            : 'bg-paper text-ink',
                         )}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-[17px] leading-snug font-extrabold text-ink">{venue.name}</h3>
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  data-testid="staff-verify-checkin-btn"
+                  disabled={!checkInCode.trim() || busyAction !== null}
+                  className="road-sign sign-green inline-flex min-h-[46px] w-full items-center justify-center gap-2 px-4 text-[14px] font-extrabold cursor-pointer disabled:opacity-45"
+                >
+                  <IconShield size={17} />
+                  <span>
+                    Validează intrarea ({checkInArrivedCount} pers. prezente fizic)
+                  </span>
+                </button>
+              </form>
+
+              {checkInFeedback ? (
+                <div
+                  data-testid="staff-checkin-feedback"
+                  className={cn(
+                    'rounded-[10px] border-2 border-ink px-3 py-2 text-[13px] font-bold',
+                    checkInFeedback.kind === 'ok'
+                      ? 'bg-arrow-soft text-ink'
+                      : 'bg-pink-soft text-ink',
+                  )}
+                >
+                  [{checkInFeedback.status}] {checkInFeedback.text}
+                </div>
+              ) : null}
+
+              {recentCheckIns.length > 0 ? (
+                <div className="space-y-1 pt-1">
+                  <p className="text-[11px] font-extrabold text-ink-2 uppercase">
+                    Ultimele intrări verificate:
+                  </p>
+                  {recentCheckIns.map((ci) => (
+                    <div
+                      key={ci.id}
+                      className="flex items-center justify-between rounded-[8px] bg-paper-dim px-2.5 py-1.5 font-mono text-[11.5px] font-bold"
+                    >
+                      <span>
+                        {ci.passCode} · {ci.venueName}
+                      </span>
+                      <span>
+                        {ci.verifiedArrivedCount} prezenți / {ci.bookedPartySize}{' '}
+                        rezervați
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              <DemoNote text="Introdu sau apasă pe oricare cod de rezervare de mai jos și alege câți oameni au ajuns fizic (ex: 3 prezenți din 4 rezervați). Sistemul raportează separat prezența reală față de locurile rezervate și respinge scanările repetate (409)." />
+            </Panel>
+          </div>
+        </div>
+
+        {/* 3. Active Multi-Party Swap Escrows (if any pending) */}
+        {pendingEscrows.length > 0 ? (
+          <Panel
+            title={`Rocade / Propuneri Active în Escrow (${pendingEscrows.length})`}
+            id="ops-escrows-panel"
+          >
+            <div className="space-y-3">
+              {pendingEscrows.map((esc) => (
+                <div
+                  key={esc.id}
+                  className="rounded-[12px] border-2 border-ink bg-arrow-soft p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[12px] font-extrabold uppercase">
+                      {esc.kind === 'AUGMENTING_SWAP'
+                        ? `Rocadă ${esc.relocatingHopCount}-Hop · ${esc.recoveredSeats} locuri recuperate`
+                        : `Alocare Directă Standby · ${esc.recoveredSeats} locuri`}
+                    </span>
+                    <span className="font-mono text-[11px] font-bold text-ink-2">
+                      Rezervările originale rămân CONFIRMED până la acordul tuturor
+                    </span>
+                  </div>
+
+                  <div className="mt-2.5 space-y-2">
+                    {esc.hops.map((hop) => (
+                      <div
+                        key={`${esc.id}:${hop.crewId}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-paper p-2.5 text-[12.5px] font-bold"
+                      >
+                        <div>
+                          <span className="font-extrabold">{hop.crewName}</span> (
+                          {hop.partySize}p):{' '}
+                          {hop.fromSessionLabel
+                            ? `${hop.fromSessionLabel} → `
+                            : 'Standby → '}
+                          <span className="text-ultramarine">
+                            {hop.toVenueName} {hop.toSessionStartHHMM}–
+                            {hop.toSessionEndHHMM}
+                          </span>{' '}
+                          <span className="font-mono text-[11px] text-ink-3">
+                            (ΔU +{hop.utilityDeltaScore})
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
                           <span
                             className={cn(
-                              'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-ink/25 px-2 py-1 font-mono text-[11px] font-bold tabular-nums',
-                              venue.isLive ? 'border-ink bg-arrow text-ink' : 'bg-paper text-ink-2',
+                              'rounded-[6px] px-2 py-0.5 font-mono text-[11px] font-bold',
+                              hop.consent === 'ACCEPTED'
+                                ? 'bg-arrow text-ink'
+                                : 'bg-paper-dim text-ink',
                             )}
                           >
-                            <LiveBeacon live={venue.isLive} className={venue.isLive ? 'bg-ink' : ''} />
-                            {venue.isLive
-                              ? venue.serviceMode === 'TIME_SLOTS'
-                                ? `LIVE · ${venue.slots.length} slot.`
-                                : `LIVE · ${totalQ} la coadă`
-                              : 'Fără date'}
+                            {hop.consent}
                           </span>
+                          {hop.consent === 'PENDING' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void runOpsCommand(
+                                    `esc-acc:${esc.id}:${hop.crewId}`,
+                                    async () => {
+                                      const r = await sendFestivalCommand({
+                                        type: 'RESPOND_ESCROW',
+                                        escrowId: esc.id,
+                                        crewId: hop.crewId,
+                                        decision: 'ACCEPT',
+                                      });
+                                      return { messageRo: r.ok ? r.messageRo : '' };
+                                    },
+                                  )
+                                }
+                                className="rounded-[6px] border border-ink bg-arrow px-2 py-1 text-[11px] font-extrabold cursor-pointer"
+                              >
+                                Aprobă
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void runOpsCommand(
+                                    `esc-dec:${esc.id}:${hop.crewId}`,
+                                    async () => {
+                                      const r = await sendFestivalCommand({
+                                        type: 'RESPOND_ESCROW',
+                                        escrowId: esc.id,
+                                        crewId: hop.crewId,
+                                        decision: 'DECLINE',
+                                      });
+                                      return { messageRo: r.ok ? r.messageRo : '' };
+                                    },
+                                  )
+                                }
+                                className="rounded-[6px] border border-ink bg-paper px-2 py-1 text-[11px] font-extrabold cursor-pointer"
+                              >
+                                Refuză
+                              </button>
+                            </>
+                          ) : null}
                         </div>
-
-                        <p className="mt-1.5 text-[13px] font-medium text-ink-2">{venue.tagline}</p>
-
-                        <div className="mt-3 flex flex-wrap items-center gap-1.5 font-mono text-[12px] font-bold text-ink-2 tabular-nums">
-                          <span className="rounded-[6px] border border-ink/15 bg-paper-bg px-2 py-0.5 text-ink">
-                            {modePill}
-                          </span>
-                          {venue.serviceMode !== 'TIME_SLOTS' ? (
-                            <span className="rounded-[6px] border border-ink/15 bg-paper-bg px-2 py-0.5 text-ink">
-                              {venue.serviceMinutes}m serv
-                            </span>
-                          ) : null}
-                          {venue.virtualQueue > 0 ? (
-                            <span className="rounded-[6px] border border-ink bg-ultramarine px-2 py-0.5 text-paper">
-                              +{venue.virtualQueue} din app
-                            </span>
-                          ) : null}
-                          {venue.kpis.verifiedAttendance > 0 ? (
-                            <span className="rounded-[6px] bg-arrow px-2 py-0.5 text-ink">
-                              {venue.kpis.verifiedAttendance} valid.
-                            </span>
-                          ) : null}
-                        </div>
-                      </button>
-                    );
-                  })}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </section>
-            );
-          })}
+              ))}
+            </div>
+            <DemoNote text="În festivalul real, fiecare grup apasă „Acceptă” sau „Refuză” de pe propriul telefon. Butoanele „Aprobă / Refuză” de aici îți permit să simulezi manual răspunsul oricărui grup direct din consola /staff în timpul demonstrației." />
+          </Panel>
+        ) : null}
+
+        {/* 4. Venue Selector + Live Venue Management */}
+        <div className="grid gap-4 lg:grid-cols-12">
+          {/* Left column: 14-venue picker */}
+          <div className="space-y-3 lg:col-span-5">
+            <Panel title="Alege Locația (14 locații festival)" id="ops-venue-list">
+              <div className="space-y-3">
+                {CATEGORY_ORDER.map((catId) => {
+                  const catVenues = venues.filter((v) => v.category === catId);
+                  const CatIcon = CATEGORY_ICON[catId];
+                  const brand = CATEGORY_BRAND[catId];
+                  return (
+                    <div key={catId} className="space-y-1.5">
+                      <p className="inline-flex items-center gap-1.5 text-[11px] font-extrabold tracking-[0.06em] text-ink-2 uppercase">
+                        <CatIcon size={13} />
+                        {CATEGORY_META[catId].labelRo}
+                      </p>
+                      <div className="grid gap-1.5">
+                        {catVenues.map((v) => {
+                          const active = v.id === selectedVenueId;
+                          return (
+                            <button
+                              key={v.id}
+                              type="button"
+                              data-testid={`staff-pick-venue-${v.id}`}
+                              onClick={() => setSelectedVenueId(v.id)}
+                              className={cn(
+                                'flex min-h-[46px] items-center justify-between gap-2 rounded-[11px] border-2 px-3 py-2 text-left transition-transform active:scale-[0.99] cursor-pointer',
+                                active
+                                  ? 'border-ink bg-ultramarine text-paper'
+                                  : 'border-ink/25 bg-paper-dim text-ink hover:border-ink',
+                              )}
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-[13.5px] font-extrabold">
+                                  {v.name}
+                                </p>
+                                <p
+                                  className={cn(
+                                    'font-mono text-[11px] font-semibold',
+                                    active ? 'text-paper/85' : 'text-ink-2',
+                                  )}
+                                >
+                                  {v.equivalenceGroup
+                                    ? `Sesiuni pe oră · max ${v.batchCapacity}p`
+                                    : `Coadă: ${v.physicalQueue + v.virtualQueue}p · ${v.activeStations} stații`}
+                                </p>
+                              </div>
+                              <span
+                                className={cn(
+                                  'shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold',
+                                  v.isLive
+                                    ? `bg-arrow text-ink`
+                                    : active
+                                      ? 'bg-paper/20 text-paper'
+                                      : `bg-paper text-ink ${brand.chip}`,
+                                )}
+                              >
+                                {v.isLive ? 'LIVE' : 'OFF'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Panel>
+          </div>
+
+          {/* Right column: Selected Venue Operations */}
+          <div className="space-y-4 lg:col-span-7">
+            {selectedVenue ? (
+              <Panel
+                title={`Operare Locație · ${selectedVenue.name}`}
+                id="ops-selected-venue-panel"
+              >
+                <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-ink/15 pb-3">
+                  <PaperBurst trigger={publishBurst} />
+                  <div>
+                    <h3 className="text-[20px] leading-tight font-extrabold">
+                      {selectedVenue.name}
+                    </h3>
+                    <p className="text-[12.5px] font-semibold text-ink-2">
+                      {selectedVenue.tagline}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void runOpsCommand(`live:${selectedVenue.id}`, async () => {
+                        const nextLive = !selectedVenue.isLive;
+                        const r = await sendFestivalCommand({
+                          type: 'PATCH_VENUE',
+                          venueId: selectedVenue.id,
+                          patch: { isLive: nextLive },
+                        });
+                        if (nextLive) setPublishBurst((c) => c + 1);
+                        return { messageRo: r.ok ? r.messageRo : '' };
+                      })
+                    }
+                    className={cn(
+                      'road-sign inline-flex min-h-[44px] items-center gap-1.5 px-3.5 text-[13px] font-extrabold cursor-pointer',
+                      selectedVenue.isLive ? 'sign-green' : 'sign-paper',
+                    )}
+                  >
+                    <LiveBeacon live={selectedVenue.isLive} />
+                    <span>
+                      {selectedVenue.isLive
+                        ? 'LIVE (Oprește)'
+                        : 'Publică LIVE'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* A. Discrete Time-Slotted Experience View (BATCH_SESSION with equivalenceGroup) */}
+                {selectedVenue.equivalenceGroup ? (
+                  <div className="space-y-4">
+                    <StepperRow
+                      id="venue-slot-cap-stepper"
+                      label="Capacitate maximă per sesiune (persoane)"
+                      hint="Grupurile nu sunt niciodată despărțite peste această limită"
+                      value={selectedVenue.batchCapacity}
+                      min={1}
+                      max={20}
+                      onChange={(val) =>
+                        void runOpsCommand('patch:cap', async () => {
+                          const r = await sendFestivalCommand({
+                            type: 'PATCH_VENUE',
+                            venueId: selectedVenue.id,
+                            patch: { batchCapacity: val },
+                          });
+                          return { messageRo: r.ok ? r.messageRo : '' };
+                        })
+                      }
+                    />
+                    <DemoNote text="Poți opri/porni locația din butonul LIVE de sus (pentru a testa publicarea din Cold Start) sau poți ajusta manual capacitatea maximă pe sesiune (ex: max 4 pers. la Video Booth respinge un grup de 5 fără a-l despărți)." />
+
+                    {/* Session Timetable + Walk-In Intake + Active Bookings Release */}
+                    <div className="space-y-2.5">
+                      <h4 className="inline-flex items-center gap-1.5 text-[13px] font-extrabold uppercase">
+                        <IconCalendar size={15} />
+                        Orar Sesiuni, Walk-In &amp; Rezervări Active
+                      </h4>
+
+                      <div className="space-y-2.5">
+                        {upcomingOrRecentVenueSessions.map((sess) => {
+                          const remSeats = getRemainingSessionSeats({
+                            session: sess,
+                            bookings: snapshot.bookings,
+                            swapEscrows: snapshot.swapEscrows,
+                          });
+                          const sessBookings = venueBookings.filter(
+                            (b) =>
+                              b.sessionId === sess.id &&
+                              (b.status === 'CONFIRMED' ||
+                                b.status === 'CHECKED_IN'),
+                          );
+                          const rawFreeSeats =
+                            sess.status === 'OPEN'
+                              ? Math.max(
+                                  0,
+                                  sess.capacity -
+                                    sess.walkInSpotsTaken -
+                                    sessBookings.reduce((s, b) => s + b.partySize, 0),
+                                )
+                              : 0;
+                          const escrowHeldSeats = Math.max(0, rawFreeSeats - remSeats);
+                          const walkInSize =
+                            walkInSizeBySession[sess.id] ??
+                            Math.min(4, Math.max(1, rawFreeSeats || 1));
+
+                          return (
+                            <div
+                              key={sess.id}
+                              data-testid={`staff-session-row-${sess.id}`}
+                              className="rounded-[12px] border-[1.5px] border-ink/25 bg-paper-dim p-3 space-y-2"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <span className="font-mono text-[15px] font-extrabold">
+                                    {sess.startHHMM} – {sess.endHHMM}
+                                  </span>
+                                  <span className="ml-2 font-mono text-[11.5px] font-semibold text-ink-2">
+                                    cutoff {sess.cutoffHHMM} · {sess.status}
+                                  </span>
+                                </div>
+                                <span
+                                  className={cn(
+                                    'rounded-[6px] px-2 py-0.5 font-mono text-[11px] font-bold',
+                                    remSeats > 0
+                                      ? 'bg-arrow text-ink'
+                                      : 'bg-paper text-ink',
+                                  )}
+                                >
+                                  {remSeats}/{sess.capacity} libere
+                                  {escrowHeldSeats > 0
+                                    ? ` (${escrowHeldSeats} în ofertă swap)`
+                                    : ''}
+                                  {sess.walkInSpotsTaken > 0
+                                    ? ` (${sess.walkInSpotsTaken} walk-in)`
+                                    : ''}
+                                </span>
+                              </div>
+
+                              {/* Active bookings on this session */}
+                              {sessBookings.length > 0 ? (
+                                <div className="space-y-1.5">
+                                  {sessBookings.map((bk) => {
+                                    const crew = snapshot.crews[bk.crewId];
+                                    return (
+                                      <div
+                                        key={bk.id}
+                                        className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] border border-ink/25 bg-paper px-2.5 py-2 text-[12px] font-bold"
+                                      >
+                                        <div>
+                                          <button
+                                            type="button"
+                                            title="Copiază în verificatorul Check-In"
+                                            onClick={() => {
+                                              setCheckInCode(bk.passCode);
+                                              setCheckInArrivedCount(bk.partySize);
+                                            }}
+                                            className="font-mono font-extrabold text-ultramarine underline cursor-pointer"
+                                          >
+                                            {bk.passCode}
+                                          </button>{' '}
+                                          · {crew?.name ?? bk.crewId} ({bk.partySize}
+                                          p) ·{' '}
+                                          <span className="font-mono text-[11px] text-ink-2">
+                                            {bk.status}
+                                            {bk.escrowLockId
+                                              ? ' [PROTEJAT ÎN ESCROW]'
+                                              : ''}
+                                          </span>
+                                        </div>
+
+                                        {bk.status === 'CONFIRMED' ? (
+                                          <button
+                                            type="button"
+                                            data-testid={`release-booking-btn-${bk.id}`}
+                                            disabled={busyAction !== null}
+                                            onClick={() =>
+                                              void runOpsCommand(
+                                                `rel:${bk.id}`,
+                                                async () => {
+                                                  const r =
+                                                    await sendFestivalCommand({
+                                                      type: 'CANCEL_BOOKING',
+                                                      bookingId: bk.id,
+                                                      asStaff: true,
+                                                    });
+                                                  return {
+                                                    messageRo: r.ok
+                                                      ? r.messageRo
+                                                      : '',
+                                                  };
+                                                },
+                                              )
+                                            }
+                                            className="rounded-[8px] border-[1.5px] border-ink bg-pink-soft px-2.5 py-1 text-[11.5px] font-extrabold text-ink hover:bg-pink cursor-pointer"
+                                          >
+                                            Eliberează / No-Show
+                                          </button>
+                                        ) : (
+                                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-arrow-deep">
+                                            <IconCheck size={12} /> Verificat
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ) : null}
+
+                              {/* Walk-in intake row when seats are free */}
+                              {sess.status === 'OPEN' &&
+                              sess.capacity -
+                                sess.walkInSpotsTaken -
+                                sessBookings.reduce(
+                                  (s, b) => s + b.partySize,
+                                  0,
+                                ) >
+                                0 ? (
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                  <select
+                                    aria-label={`Număr persoane walk-in ${sess.startHHMM}`}
+                                    value={walkInSize}
+                                    onChange={(e) =>
+                                      setWalkInSizeBySession((prev) => ({
+                                        ...prev,
+                                        [sess.id]: Number(e.target.value),
+                                      }))
+                                    }
+                                    className="h-9 rounded-[8px] border border-ink bg-paper px-2 font-mono text-[13px] font-bold"
+                                  >
+                                    {[1, 2, 3, 4, 5, 6]
+                                      .filter((n) => n <= sess.capacity)
+                                      .map((n) => (
+                                        <option key={n} value={n}>
+                                          +{n} pers.
+                                        </option>
+                                      ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    data-testid={`walkin-btn-${sess.id}`}
+                                    disabled={busyAction !== null}
+                                    onClick={() =>
+                                      void runOpsCommand(
+                                        `wi:${sess.id}`,
+                                        async () => {
+                                          const r = await sendFestivalCommand({
+                                            type: 'ADD_WALK_INS',
+                                            sessionId: sess.id,
+                                            partySize: walkInSize,
+                                          });
+                                          return {
+                                            messageRo: r.ok ? r.messageRo : '',
+                                          };
+                                        },
+                                      )
+                                    }
+                                    className="rounded-[8px] border-[1.5px] border-ink bg-paper px-3 py-1.5 text-[12px] font-extrabold text-ink hover:bg-arrow-soft cursor-pointer"
+                                  >
+                                    + Înregistrează Walk-In Fizic
+                                  </button>
+                                </div>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <DemoNote text="Apasă „Eliberează / No-Show” pe o rezervare (ex: Music Video Booth West 19:20) pentru a declanșa rocada dinamică între grupuri. Sau apasă „+ Înregistrează Walk-In Fizic” pe o tură liberă ca să demonstrezi că walk-in-urile au prioritate și produc 0 vizite revendicate ca swap." />
+                    </div>
+
+                    {/* Standby Waitlist for this Equivalence Group */}
+                    <div className="space-y-2 pt-2">
+                      <h4 className="text-[13px] font-extrabold uppercase">
+                        Coadă Standby pe Grupul Echivalent ({selectedVenue.equivalenceGroup})
+                      </h4>
+                      {activeVenueStandby.length === 0 ? (
+                        <p className="rounded-[10px] bg-paper-dim p-3 text-[12.5px] font-semibold text-ink-2">
+                          Niciun grup în așteptare în acest moment.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {activeVenueStandby.map((req) => {
+                            const c = snapshot.crews[req.crewId];
+                            return (
+                              <div
+                                key={req.id}
+                                className="rounded-[10px] border border-ink/25 bg-ultramarine-soft p-2.5 text-[12.5px]"
+                              >
+                                <div className="flex items-center justify-between font-extrabold">
+                                  <span>
+                                    {c?.name ?? req.crewId} ({req.partySize} pers. ·{' '}
+                                    {c?.joinCode})
+                                  </span>
+                                  <span className="font-mono text-[11px] uppercase">
+                                    {req.status}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 text-[11.5px] font-semibold text-ink-2">
+                                  Diagnostic: {req.lastDiagnosticReason}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  /* B. Continuous-Flow Queue Venue View (PARALLEL_STATIONS) */
+                  <div className="space-y-3">
+                    <div className="rounded-[12px] bg-arrow-soft p-3 font-mono text-[13px] font-bold">
+                      <IconQueue size={15} className="mr-1.5 inline" />
+                      Timp estimat pentru un grup de 4 pers.:{' '}
+                      {
+                        computeVenueTiming(selectedVenue, 4)
+                          .venueStayMinutes
+                      }{' '}
+                      min (așteptare coadă:{' '}
+                      {computeVenueTiming(selectedVenue, 4).queueWaitMinutes} min)
+                    </div>
+
+                    <StepperRow
+                      id="flow-phys-queue"
+                      label="Coadă fizică la fața locului (persoane)"
+                      hint={`+ ${selectedVenue.virtualQueue} persoane în coada virtuală din aplicație`}
+                      value={selectedVenue.physicalQueue}
+                      min={0}
+                      max={150}
+                      onChange={(val) =>
+                        void runOpsCommand('patch:pq', async () => {
+                          const r = await sendFestivalCommand({
+                            type: 'PATCH_VENUE',
+                            venueId: selectedVenue.id,
+                            patch: { physicalQueue: val },
+                          });
+                          return { messageRo: r.ok ? r.messageRo : '' };
+                        })
+                      }
+                    />
+
+                    <StepperRow
+                      id="flow-stations"
+                      label="Stații / case / cabine deschise simultan"
+                      value={selectedVenue.activeStations}
+                      min={1}
+                      max={30}
+                      onChange={(val) =>
+                        void runOpsCommand('patch:st', async () => {
+                          const r = await sendFestivalCommand({
+                            type: 'PATCH_VENUE',
+                            venueId: selectedVenue.id,
+                            patch: { activeStations: val },
+                          });
+                          return { messageRo: r.ok ? r.messageRo : '' };
+                        })
+                      }
+                    />
+
+                    <StepperRow
+                      id="flow-serv-min"
+                      label="Timp servire / comandă (minute)"
+                      value={selectedVenue.serviceMinutes}
+                      min={1}
+                      max={45}
+                      onChange={(val) =>
+                        void runOpsCommand('patch:sm', async () => {
+                          const r = await sendFestivalCommand({
+                            type: 'PATCH_VENUE',
+                            venueId: selectedVenue.id,
+                            patch: { serviceMinutes: val },
+                          });
+                          return { messageRo: r.ok ? r.messageRo : '' };
+                        })
+                      }
+                    />
+
+                    <DemoNote text="Crește manual coada fizică (ex: +15 persoane la Smash Burger Lab) în timp ce un fan are un tichet activ spre această locație ca să declanșezi alerta rapidă de rerutare către o variantă mai liberă." />
+                  </div>
+                )}
+              </Panel>
+            ) : null}
+          </div>
         </div>
-      </div>
+
+        {/* 5. Live Solver Decision Trace Inspector (for Founders & AI Jury) */}
+        <Panel
+          title={`Jurnal Decizii Solver Spatio-Temporal (${snapshot.solverTraces.length} evaluări recente)`}
+          id="ops-solver-traces-panel"
+        >
+          {snapshot.solverTraces.length === 0 ? (
+            <p className="rounded-[12px] bg-paper-dim p-4 text-[13px] font-semibold text-ink-2">
+              Nicio rulare de redistribuire încă în această sesiune. Eliberează o
+              rezervare, înscrie un grup pe Standby sau adaugă un Walk-In pentru a
+              inspecta arborele de decizie al solverului.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {snapshot.solverTraces.slice(0, 8).map((tr) => (
+                <div
+                  key={tr.id}
+                  data-testid={`solver-trace-card-${tr.id}`}
+                  className="rounded-[12px] border-[1.5px] border-ink/30 bg-paper-dim p-3.5 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[12px] font-extrabold">
+                      <IconSwap size={14} className="text-ultramarine" />
+                      [{tr.festivalTimeHHMM}] Trigger: {tr.trigger}
+                      {tr.openSessionLabel ? ` · ${tr.openSessionLabel}` : ''}
+                    </span>
+                    <span className="rounded-[6px] border border-ink bg-paper px-2 py-0.5 font-mono text-[11px] font-bold">
+                      Muchii verificate: {tr.evaluatedEdgesCount} · Recuperate swap:{' '}
+                      {tr.netSeatsRecovered} loc.
+                    </span>
+                  </div>
+
+                  <p className="text-[13px] font-bold text-ink">{tr.noteRo}</p>
+
+                  {tr.selectedChain ? (
+                    <div className="rounded-[9px] border border-ink bg-arrow-soft px-3 py-2 text-[12px] font-bold text-ink">
+                      Lanț selectat ({tr.selectedChain.hopCount}-hop, ΔU total +
+                      {tr.selectedChain.totalUtility}): {tr.selectedChain.summaryRo}
+                    </div>
+                  ) : null}
+
+                  {tr.tier0DirectMatches.length > 0 ? (
+                    <div className="rounded-[9px] bg-paper px-3 py-2 text-[12px] font-semibold">
+                      Bin-packing direct (0-hop):{' '}
+                      {tr.tier0DirectMatches
+                        .map(
+                          (m) =>
+                            `${m.crewName} → ${m.sessionLabel} (${m.partySize}p)`,
+                        )
+                        .join(', ')}
+                    </div>
+                  ) : null}
+
+                  {tr.prunedCandidates.length > 0 ? (
+                    <details className="rounded-[9px] bg-paper px-3 py-2 text-[12px]">
+                      <summary className="cursor-pointer font-extrabold text-ink-2">
+                        Ramuri eliminate de constrângeri ({tr.prunedCandidates.length})
+                      </summary>
+                      <ul className="mt-1.5 space-y-1 font-mono text-[11px] text-ink-2">
+                        {tr.prunedCandidates.map((p, idx) => (
+                          <li key={`${p.crewId}:${p.targetSessionId}:${idx}`}>
+                            • [{p.failureCode}] {p.crewName} → {p.targetSessionLabel}:{' '}
+                            {p.detailRo}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+
+        {/* Quick Navigation Footer */}
+        <footer className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[12px] font-bold text-ink-2">
+          <div className="flex items-center gap-3">
+            <a
+              href="/app"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[8px] border border-ink bg-paper px-3 text-ink hover:bg-pink-soft"
+            >
+              <IconTicket size={14} />
+              Deschide Aplicația Fan (/app)
+            </a>
+            <a
+              href="/qr"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[8px] border border-ink bg-paper px-3 text-ink hover:bg-pink-soft"
+            >
+              <IconUTurn size={14} />
+              Proiector Intrare (/qr)
+            </a>
+          </div>
+          <span className="font-mono text-[11px]">
+            SetRoute Hybrid Spatio-Temporal Engine v2
+          </span>
+        </footer>
+      </main>
     </div>
   );
 }

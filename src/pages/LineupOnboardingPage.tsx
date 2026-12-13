@@ -1,53 +1,56 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowRight, X } from 'lucide-react';
+import { ArrowRight, Sparkles, X } from 'lucide-react';
 import {
-  MOCK_LINEUP,
   STAGE_FILTERS,
   type ArtistSet,
   type StageFilter,
 } from '@/data/mockLineup';
 import {
+  FESTIVAL_ZONE_OPTIONS,
+  type FestivalZoneId,
+} from '@/data/mockVenues';
+import type { AgentUiDirectives } from '@/core/agent/agentTools';
+import type { CrewProfile } from '@/core/domain/types';
+import {
+  initOrRestoreCrewId,
+  persistActiveCrewId,
+  sendFestivalCommand,
+  useFestivalStore,
+} from '@/hooks/useFestivalStore';
+import {
   findOverlappingIds,
-  formatArtistCountRo,
   getHourBucketLabel,
   type FreeWindow,
 } from '@/lib/schedule';
-import {
-  initOrRestoreClientSession,
-  loadSessionNumber,
-  loadSessionSelectedArtistIds,
-  saveSessionNumber,
-  saveSessionSelectedArtistIds,
-} from '@/lib/clientSession';
-import { useLiveVenues } from '@/hooks/useLiveVenues';
 import type { ActiveWindowContext } from '@/utils/routeCalculator';
 import { ArtistCard } from '@/components/ArtistCard';
 import { MyScheduleView } from '@/components/MyScheduleView';
 import {
-  ClientPassesAndAlerts,
-  MyPassesButton,
-} from '@/components/ClientPassesAndAlerts';
+  FanPassesHeaderButton,
+  FanQuickNotificationsAndPasses,
+} from '@/components/FanQuickNotificationsAndPasses';
+import { FanPlannerSheet } from '@/components/FanPlannerSheet';
 import {
   BrandLogo,
   BubbleText,
-  FlipNumber,
   LaneDivider,
   LogoSticker,
   RoadProgress,
   RoadWipe,
 } from '@/components/brand/Brand';
 import { PaperTicker, ScrollRoadArrow } from '@/components/brand/PaperEffects';
-import { IconClock, IconUsers } from '@/components/brand/RoadIcons';
+import { IconClock, IconPin, IconUsers } from '@/components/brand/RoadIcons';
 import { STAGE_BRAND } from '@/design/brand';
 import { useBrandMotion } from '@/design/motion';
 import { cn } from '@/lib/cn';
 
 const MapExplorerView = lazy(() =>
-  import('@/pages/MapExplorerView').then((m) => ({ default: m.MapExplorerView })),
+  import('@/pages/MapExplorerView').then((m) => ({
+    default: m.MapExplorerView,
+  })),
 );
 
-const VALID_ARTIST_IDS = new Set(MOCK_LINEUP.map((a) => a.id));
 const GROUP_SIZE_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 const BUFFER_OPTIONS = [5, 10, 15, 20, 30] as const;
 
@@ -74,46 +77,52 @@ export function LineupOnboardingPage() {
   const motionKit = useBrandMotion();
   const lineupRoadRef = useRef<HTMLElement | null>(null);
 
-  // Strictly isolated per-tab sessionStorage clientId (?fresh=1 mints fresh id & strips query param)
-  const [session] = useState(initOrRestoreClientSession);
-  const clientId = session.clientId;
+  const [initialCrew] = useState(initOrRestoreCrewId);
+  const [crewId, setCrewId] = useState<string>(initialCrew.crewId);
 
   const {
-    venues,
-    myRoutes,
-    mySlotBookings,
+    snapshot,
+    hydrated,
+    liveClock,
+    myCrew,
+    myBookings,
+    myFlowPasses,
     myStandbyRequests,
-    myOffers,
-    lockedSwapSlotIds,
-  } = useLiveVenues({ role: 'client', clientId });
+    myPendingEscrows,
+    hasStageDelays,
+  } = useFestivalStore(crewId);
 
-  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    session.isFreshScan ? [] : loadSessionSelectedArtistIds(VALID_ARTIST_IDS),
-  );
-  const [groupSize, setGroupSize] = useState<number>(() =>
-    session.isFreshScan ? 2 : loadSessionNumber('groupSize', 2, 1, 8),
-  );
-  const [concertBufferMinutes, setConcertBufferMinutes] = useState<number>(() =>
-    session.isFreshScan ? 15 : loadSessionNumber('bufferMin', 15, 5, 30),
-  );
   const [activeStage, setActiveStage] = useState<StageFilter>('Toate scenele');
   const [step, setStep] = useState<'select' | 'schedule' | 'map'>('select');
-  const [activeWindow, setActiveWindow] = useState<ActiveWindowContext | null>(null);
-  const [focusedMapVenueId, setFocusedMapVenueId] = useState<string | null>(null);
+  const [activeWindow, setActiveWindow] = useState<ActiveWindowContext | null>(
+    null,
+  );
+  const [focusedMapVenueId, setFocusedMapVenueId] = useState<string | null>(
+    null,
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [passesDrawerOpen, setPassesDrawerOpen] = useState(false);
+  const [plannerOpen, setPlannerOpen] = useState(false);
 
-  useEffect(() => {
-    saveSessionSelectedArtistIds(selectedIds);
-  }, [selectedIds]);
+  // Join-by-code state inside settings sheet
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinCodeFeedback, setJoinCodeFeedback] = useState<string | null>(null);
 
+  // Auto-provision this browser tab's CrewProfile on first hydration
   useEffect(() => {
-    saveSessionNumber('groupSize', groupSize);
-  }, [groupSize]);
-
-  useEffect(() => {
-    saveSessionNumber('bufferMin', concertBufferMinutes);
-  }, [concertBufferMinutes]);
+    if (!hydrated) return;
+    if (snapshot.crews[crewId]) return;
+    void sendFestivalCommand({
+      type: 'UPSERT_CREW',
+      crewId,
+      groupSize: 2,
+      bufferMinutes: 15,
+      originAnchorId: 'ENTRY_QR',
+      claimHuman: true,
+    }).catch(() => {
+      // Ignore transient initial network error
+    });
+  }, [hydrated, snapshot.crews, crewId]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -124,11 +133,39 @@ export function LineupOnboardingPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [settingsOpen]);
 
+  const effectiveCrew: CrewProfile = useMemo(
+    () =>
+      myCrew ?? {
+        id: crewId,
+        joinCode: 'NIB-..',
+        name: 'Grupul Meu',
+        groupSize: 2,
+        originAnchorId: 'ENTRY_QR',
+        boundOriginSetId: null,
+        manualAvailableFromMin: null,
+        mustSeeSetIds: [],
+        targetNextSetId: null,
+        bufferMinutes: 15,
+        flexibility: 'EARLIER_PREFERRED',
+        chainedFlowVenueIds: [],
+        controlMode: 'HUMAN_CLAIMED',
+        lastHeartbeatMs: 0,
+        geminiInteractionId: null,
+      },
+    [myCrew, crewId],
+  );
+
+  const selectedIds = effectiveCrew.mustSeeSetIds;
+  const groupSize = effectiveCrew.groupSize;
+  const concertBufferMinutes = effectiveCrew.bufferMinutes;
+
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
+  const effectiveLineup = snapshot.effectiveLineup;
+
   const selectedArtists = useMemo<ArtistSet[]>(
-    () => MOCK_LINEUP.filter((a) => selectedIdSet.has(a.id)),
-    [selectedIdSet],
+    () => effectiveLineup.filter((a) => selectedIdSet.has(a.id)),
+    [effectiveLineup, selectedIdSet],
   );
 
   const overlappingIds = useMemo(
@@ -139,14 +176,14 @@ export function LineupOnboardingPage() {
   const filteredLineup = useMemo(
     () =>
       activeStage === 'Toate scenele'
-        ? MOCK_LINEUP
-        : MOCK_LINEUP.filter((a) => a.stage === activeStage),
-    [activeStage],
+        ? effectiveLineup
+        : effectiveLineup.filter((a) => a.stage === activeStage),
+    [effectiveLineup, activeStage],
   );
 
   const groupedByHour = useMemo(() => {
-    const groups: Array<{ hourKey: number; label: string; sets: ArtistSet[] }> = [];
-
+    const groups: Array<{ hourKey: number; label: string; sets: typeof filteredLineup }> =
+      [];
     for (const set of filteredLineup) {
       const hourKey = Math.floor(set.startMinutes / 60);
       const existing = groups[groups.length - 1];
@@ -160,31 +197,115 @@ export function LineupOnboardingPage() {
         });
       }
     }
-
     return groups;
   }, [filteredLineup]);
 
-  const totalPassCount = useMemo(
-    () =>
-      myRoutes.filter((r) => r.status === 'ACTIVE').length +
-      mySlotBookings.filter((b) => b.status === 'ACTIVE' || b.status === 'CHECKED_IN').length +
-      myStandbyRequests.filter((s) => s.status === 'WAITING' || s.status === 'OFFERED').length,
-    [myRoutes, mySlotBookings, myStandbyRequests],
-  );
-
-  const hasPendingOffer = useMemo(
-    () => myOffers.some((o) => o.status === 'PENDING'),
-    [myOffers],
-  );
+  const totalPassCount =
+    myBookings.length + myFlowPasses.length + myStandbyRequests.length;
+  const hasPendingOffer = myPendingEscrows.length > 0;
 
   const toggleArtist = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    );
+    const nextIds = selectedIdSet.has(id)
+      ? selectedIds.filter((item) => item !== id)
+      : [...selectedIds, id];
+    void sendFestivalCommand({
+      type: 'UPSERT_CREW',
+      crewId,
+      mustSeeSetIds: nextIds,
+    }).catch(() => {
+      // Ignore
+    });
+  };
+
+  const updateGroupSize = (nextSize: number) => {
+    void sendFestivalCommand({
+      type: 'UPSERT_CREW',
+      crewId,
+      groupSize: nextSize,
+    }).catch(() => {
+      // Ignore
+    });
+  };
+
+  const updateBuffer = (nextBuf: number) => {
+    void sendFestivalCommand({
+      type: 'UPSERT_CREW',
+      crewId,
+      bufferMinutes: nextBuf,
+    }).catch(() => {
+      // Ignore
+    });
+  };
+
+  const updateOriginZone = (zoneId: FestivalZoneId) => {
+    void sendFestivalCommand({
+      type: 'UPSERT_CREW',
+      crewId,
+      originAnchorId: zoneId,
+      boundOriginSetId: null,
+    }).catch(() => {
+      // Ignore
+    });
+  };
+
+  const handleJoinByCode = async () => {
+    const code = joinCodeInput.trim();
+    if (!code) return;
+    setJoinCodeFeedback(null);
+    try {
+      const res = await sendFestivalCommand({
+        type: 'JOIN_CREW_BY_CODE',
+        joinCode: code,
+      });
+      if (res.ok && res.crew) {
+        setCrewId(res.crew.id);
+        persistActiveCrewId(res.crew.id);
+        setJoinCodeInput('');
+        setJoinCodeFeedback(`Conectat la ${res.crew.name} (${res.crew.joinCode})!`);
+      }
+    } catch (err) {
+      setJoinCodeFeedback(
+        err instanceof Error ? err.message : 'Codul nu a fost găsit.',
+      );
+    }
+  };
+
+  const handleSwitchToCrew = async (targetCrewId: string) => {
+    try {
+      const res = await sendFestivalCommand({
+        type: 'CLAIM_CREW',
+        crewId: targetCrewId,
+      });
+      if (res.ok && res.crew) {
+        setCrewId(res.crew.id);
+        persistActiveCrewId(res.crew.id);
+        setJoinCodeFeedback(`Comutat pe ${res.crew.name} (${res.crew.joinCode}).`);
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleCreateFreshCrew = async () => {
+    try {
+      const res = await sendFestivalCommand({
+        type: 'UPSERT_CREW',
+        groupSize: 2,
+        bufferMinutes: 15,
+        originAnchorId: 'ENTRY_QR',
+        claimHuman: true,
+      });
+      if (res.ok && res.crew) {
+        setCrewId(res.crew.id);
+        persistActiveCrewId(res.crew.id);
+        setJoinCodeFeedback(`Grup nou creat (${res.crew.joinCode})!`);
+      }
+    } catch {
+      // Ignore
+    }
   };
 
   const openSchedule = () => {
-    if (selectedArtists.length === 0) return;
     setStep('schedule');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -231,37 +352,71 @@ export function LineupOnboardingPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const backToSchedule = () => {
-    setStep(selectedArtists.length > 0 ? 'schedule' : 'select');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const handleAgentUiDirectives = (directives: AgentUiDirectives) => {
+    if (
+      directives.activeTab === 'map' ||
+      (directives.focusVenueIds && directives.focusVenueIds.length > 0)
+    ) {
+      setActiveWindow(null);
+    }
+    if (directives.focusVenueIds && directives.focusVenueIds.length > 0) {
+      setFocusedMapVenueId(directives.focusVenueIds[0]);
+    }
+    if (directives.activeTab) {
+      setStep(directives.activeTab);
+    }
+    if (directives.openPassesDrawer) {
+      setPassesDrawerOpen(true);
+    }
   };
 
   const stepIndex = step === 'select' ? 0 : step === 'schedule' ? 1 : 2;
-  const hasPicks = selectedArtists.length > 0;
+  const activeOverridesList = Object.values(snapshot.stageOverrides);
 
   return (
     <div className="min-h-dvh overflow-x-clip text-ink">
       <RoadWipe trigger={step} />
-
-      {/* Top printed festival paper wristband strip */}
       <PaperTicker />
 
-      {/* Desktop halftone road margins framing the phone-width zine sheet */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-y-0 left-[max(2rem,calc(50%-28rem))] hidden w-12 lg:block">
+      {/* Desktop halftone road margins */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-y-0 left-[max(2rem,calc(50%-28rem))] hidden w-12 lg:block"
+      >
         <div className="road-spine absolute inset-0 opacity-85" />
       </div>
-      <div aria-hidden="true" className="pointer-events-none fixed inset-y-0 right-[max(2rem,calc(50%-28rem))] hidden w-12 lg:block">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-y-0 right-[max(2rem,calc(50%-28rem))] hidden w-12 lg:block"
+      >
         <div className="road-spine absolute inset-0 opacity-85" />
       </div>
 
-      <main className="relative mx-auto w-full max-w-md min-h-dvh overflow-x-clip px-4 md:max-w-lg">
-        {/* Persistent brand header */}
+      <main className="relative mx-auto min-h-dvh w-full max-w-md overflow-x-clip px-4 md:max-w-lg">
+        {/* Persistent Top Header */}
         <header className="pt-[max(0.85rem,env(safe-area-inset-top))] pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <LogoSticker width={132} className="h-auto w-[104px] sm:w-[132px]" />
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5">
+              <LogoSticker
+                width={108}
+                className="h-auto w-[70px] shrink-0 sm:w-[110px]"
+              />
+              {/* Live ticking Festival Clock Pill */}
+              <span
+                data-testid="fan-live-clock"
+                className={cn(
+                  'inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border-2 border-ink px-2 font-mono text-[11px] font-bold tabular-nums sm:min-h-[36px] sm:px-2.5 sm:text-[12px]',
+                  hasStageDelays ? 'bg-pink-soft text-ink' : 'bg-paper text-ink',
+                )}
+                title="Ora curentă în festival"
+              >
+                <IconClock size={12} className="text-ultramarine" />
+                <span>{liveClock.hhmm}</span>
+              </span>
+            </div>
 
-            <div className="flex items-center gap-2">
-              <MyPassesButton
+            <div className="flex shrink-0 items-center gap-1.5">
+              <FanPassesHeaderButton
                 totalCount={totalPassCount}
                 hasPendingOffer={hasPendingOffer}
                 onClick={() => setPassesDrawerOpen(true)}
@@ -273,234 +428,245 @@ export function LineupOnboardingPage() {
                 onClick={() => setSettingsOpen(true)}
                 aria-haspopup="dialog"
                 aria-expanded={settingsOpen}
-                className="sticker inline-flex min-h-[44px] shrink-0 items-center gap-1 bg-paper px-2.5 text-[12px] font-bold whitespace-nowrap text-ink transition-transform active:scale-95 cursor-pointer sm:gap-1.5 sm:px-3 sm:text-[13px] sm:rotate-[1.5deg] sm:hover:-rotate-1"
+                className="sticker inline-flex min-h-[44px] shrink-0 items-center gap-1 bg-paper px-2 text-[11.5px] font-bold whitespace-nowrap text-ink transition-transform active:scale-95 cursor-pointer sm:px-3 sm:text-[13px]"
               >
-                <IconUsers size={15} className="text-ultramarine" />
-                <span id="selected-group-size-readout" className="font-mono tabular-nums">
-                  {groupSize === 1 ? '1 (eu)' : `${groupSize} pers.`}
+                <IconUsers size={13} className="text-ultramarine" />
+                <span
+                  id="selected-group-size-readout"
+                  className="font-mono tabular-nums"
+                >
+                  {groupSize}p
                 </span>
-                <span aria-hidden="true" className="text-ink-3">·</span>
-                <IconClock size={15} className="text-pink-deep" />
-                <span id="selected-buffer-readout" className="font-mono tabular-nums">
-                  {concertBufferMinutes}m
+                <span aria-hidden="true" className="text-ink-3">
+                  ·
+                </span>
+                <span className="font-mono text-[11px] font-extrabold text-pink-deep">
+                  {effectiveCrew.joinCode}
                 </span>
               </button>
             </div>
           </div>
 
-          <div className="mt-4">
+          {/* Concise 1-line heads-up if a stage has an active live delay */}
+          {activeOverridesList.length > 0 ? (
+            <div className="mt-2.5 rounded-[10px] border-[1.5px] border-ink bg-pink-soft px-3 py-1.5 text-[12px] font-bold text-ink">
+              Orar actualizat live:{' '}
+              {activeOverridesList
+                .map((ov) => ov.noteRo || ov.stage || ov.setId)
+                .join(' · ')}
+            </div>
+          ) : null}
+
+          {/* Always-unlocked 3-tab RoadProgress: Lineup · Program · Hartă 3D */}
+          <div className="mt-3.5">
             <RoadProgress
               current={stepIndex}
               steps={[
-                { id: 'lineup', label: 'Lineup', enabled: true, onSelect: backToSelector },
-                { id: 'program', label: 'Program', enabled: hasPicks, onSelect: openSchedule },
-                { id: 'harta', label: 'Hartă', enabled: true, onSelect: openMapFreely },
+                {
+                  id: 'lineup',
+                  label: 'Lineup',
+                  enabled: true,
+                  onSelect: backToSelector,
+                },
+                {
+                  id: 'program',
+                  label: 'Program',
+                  enabled: true,
+                  onSelect: openSchedule,
+                },
+                {
+                  id: 'harta',
+                  label: 'Hartă 3D',
+                  enabled: true,
+                  onSelect: openMapFreely,
+                },
               ]}
             />
           </div>
         </header>
 
-        {/* Global real-time targeted alerts (Smart Reroute + Smart Swap) & Biletele Mele drawer */}
-        <ClientPassesAndAlerts
-          clientId={clientId}
-          venues={venues}
-          myRoutes={myRoutes}
-          mySlotBookings={mySlotBookings}
+        {/* Effortless Quick Agree/Refuse Notifications & Biletele Mele Drawer */}
+        <FanQuickNotificationsAndPasses
+          crewId={crewId}
+          snapshot={snapshot}
+          myBookings={myBookings}
+          myFlowPasses={myFlowPasses}
           myStandbyRequests={myStandbyRequests}
-          myOffers={myOffers}
-          lockedSwapSlotIds={lockedSwapSlotIds}
+          myPendingEscrows={myPendingEscrows}
           drawerOpen={passesDrawerOpen}
-          onOpenDrawer={() => setPassesDrawerOpen(true)}
           onCloseDrawer={() => setPassesDrawerOpen(false)}
           onFocusVenueOnMap={focusVenueOnMap}
         />
 
-        <>
-          {step === 'map' ? (
-            <Suspense key="map-explorer-view" fallback={<MapLoading />}>
-              <MapExplorerView
-                clientId={clientId}
-                windowContext={activeWindow}
-                selectedArtists={selectedArtists}
-                groupSize={groupSize}
-                concertBufferMinutes={concertBufferMinutes}
-                initialFocusVenueId={focusedMapVenueId}
-                onOpenMyPasses={() => setPassesDrawerOpen(true)}
-                onBack={backToSchedule}
-              />
-            </Suspense>
-          ) : step === 'schedule' ? (
-            <MyScheduleView
-              key="schedule-view"
-              selectedArtists={selectedArtists}
-              groupSize={groupSize}
-              concertBufferMinutes={concertBufferMinutes}
-              onBack={backToSelector}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onExploreMapNow={openMapFreely}
-              onFillFreeWindow={openMapFromWindow}
+        {/* Active Page View */}
+        {step === 'map' ? (
+          <Suspense key="map-explorer-view" fallback={<MapLoading />}>
+            <MapExplorerView
+              crewId={crewId}
+              crew={effectiveCrew}
+              windowContext={activeWindow}
+              initialFocusVenueId={focusedMapVenueId}
+              onOpenMyPasses={() => setPassesDrawerOpen(true)}
+              onBack={openSchedule}
             />
-          ) : (
-            <motion.div
-              key="selector-view"
-              initial={false}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.25 }}
-              className="pb-36"
-            >
-              {/* Headline */}
-              <section className="pt-3 pb-4">
-                <BubbleText
-                  as="h1"
-                  animate
-                  delay={0.12}
-                  stagger={0.024}
-                  className="text-[40px] leading-[1.04] sm:text-[46px]"
-                >
-                  La ce artiști vrei să ajungi azi?
-                </BubbleText>
-                <p className="mt-3 max-w-[36ch] text-[16px] leading-relaxed font-medium text-ink-2">
-                  Ștampilează-ți biletele pe drum (16:00 – 03:00). Concertele rămân
-                  intacte, iar noi găsim pauzele fără coadă dintre ele.
-                </p>
-              </section>
-
-              {/* Stage filter tabs styled as printed paper road dividers */}
-              <div className="sticky top-0 z-20 -mx-4 border-y-2 border-ink/15 bg-paper-bg/95 px-4 py-2.5 backdrop-blur-[2px]">
-                <div
-                  role="tablist"
-                  aria-label="Filtrează după scenă"
-                  className="no-scrollbar -my-1.5 flex items-center gap-2 overflow-x-auto py-1.5 pl-0.5"
-                >
-                  {STAGE_FILTERS.map((stage) => {
-                    const isActive = activeStage === stage;
-                    const selectedOnStage =
-                      stage === 'Toate scenele'
-                        ? selectedArtists.length
-                        : selectedArtists.filter((a) => a.stage === stage).length;
-                    const signTone =
-                      stage === 'Toate scenele' ? 'ink' : STAGE_BRAND[stage].tone;
-
-                    return (
-                      <button
-                        key={stage}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        id={`stage-filter-${stage.toLowerCase().replace(/\s+/g, '-')}`}
-                        onClick={() => setActiveStage(stage)}
-                        className={cn(
-                          'road-sign inline-flex min-h-[44px] shrink-0 items-center gap-2 px-3.5 text-[13px] font-extrabold tracking-[0.04em] uppercase transition-transform cursor-pointer active:scale-95',
-                          isActive
-                            ? `sign-${signTone} -translate-y-0.5`
-                            : 'sign-paper hover:bg-white',
-                        )}
-                      >
-                        <span>{stage === 'Toate scenele' ? 'Toate' : stage}</span>
-                        {selectedOnStage > 0 ? (
-                          <span
-                            className={cn(
-                              'inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 font-mono text-[11px] font-bold tabular-nums',
-                              isActive
-                                ? signTone === 'blue' || signTone === 'ink'
-                                  ? 'bg-paper text-ink'
-                                  : 'bg-ink text-paper'
-                                : 'bg-pink text-ink ring-[1.5px] ring-ink',
-                            )}
-                          >
-                            {selectedOnStage}
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Lineup road with scroll-driven green arrow */}
-              <section
-                ref={lineupRoadRef}
-                aria-label="Program concerte 16:00 – 03:00"
-                className="relative mt-5"
+          </Suspense>
+        ) : step === 'schedule' ? (
+          <MyScheduleView
+            key="schedule-view"
+            selectedArtists={selectedArtists}
+            groupSize={groupSize}
+            concertBufferMinutes={concertBufferMinutes}
+            myBookings={myBookings}
+            myFlowPasses={myFlowPasses}
+            myStandbyRequests={myStandbyRequests}
+            sessions={snapshot.sessions}
+            onOpenPasses={() => setPassesDrawerOpen(true)}
+            onBack={backToSelector}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onExploreMapNow={openMapFreely}
+            onFillFreeWindow={openMapFromWindow}
+          />
+        ) : (
+          <motion.div
+            key="selector-view"
+            initial={false}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            className="pb-28"
+          >
+            {/* Effortless 1-Tap AI Entry Card right at top */}
+            <section className="pt-2 pb-3">
+              <BubbleText
+                as="h1"
+                animate
+                delay={0.08}
+                stagger={0.022}
+                className="text-[36px] leading-[1.04] sm:text-[44px]"
               >
-                <div
-                  aria-hidden="true"
-                  className="road-spine absolute top-0 bottom-0 left-[6px] w-7 rounded-[5px]"
-                >
-                  <ScrollRoadArrow containerRef={lineupRoadRef} />
-                </div>
-                <div className="space-y-6 pl-[58px]">
-                  {groupedByHour.map((group) => (
-                    <div key={group.hourKey} className="space-y-5">
-                      <LaneDivider label={group.label} />
-                      <div className="space-y-5">
-                        {group.sets.map((artist) => (
+                Spune ce vrei să faci azi
+              </BubbleText>
+              <p className="mt-2 max-w-[38ch] text-[15px] leading-relaxed font-medium text-ink-2">
+                Alege-ți concertele mai jos sau spune-ne într-o propoziție câți
+                sunteți și ce vreți în pauză — ne ocupăm noi de rezervări și
+                coadă.
+              </p>
+
+              <button
+                type="button"
+                onClick={() => setPlannerOpen(true)}
+                className="road-sign sign-green mt-3.5 flex min-h-[52px] w-full items-center justify-between gap-3 px-4 text-left text-[14px] font-extrabold transition-transform hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Sparkles className="h-5 w-5 shrink-0" strokeWidth={2.5} />
+                  <span>Scrie-ți planul și primește totul gata făcut</span>
+                </span>
+                <ArrowRight className="h-5 w-5 shrink-0" strokeWidth={3} />
+              </button>
+            </section>
+
+            {/* Stage filter tabs */}
+            <div className="sticky top-0 z-20 -mx-4 border-y-2 border-ink/15 bg-paper-bg/95 px-4 py-2.5 backdrop-blur-[2px]">
+              <div
+                role="tablist"
+                aria-label="Filtrează după scenă"
+                className="no-scrollbar -my-1.5 flex items-center gap-2 overflow-x-auto py-1.5 pl-0.5"
+              >
+                {STAGE_FILTERS.map((stage) => {
+                  const isActive = activeStage === stage;
+                  const selectedOnStage =
+                    stage === 'Toate scenele'
+                      ? selectedArtists.length
+                      : selectedArtists.filter((a) => a.stage === stage).length;
+                  const signTone =
+                    stage === 'Toate scenele' ? 'ink' : STAGE_BRAND[stage].tone;
+
+                  return (
+                    <button
+                      key={stage}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      id={`stage-filter-${stage.toLowerCase().replace(/\s+/g, '-')}`}
+                      onClick={() => setActiveStage(stage)}
+                      className={cn(
+                        'road-sign inline-flex min-h-[44px] shrink-0 items-center gap-2 px-3.5 text-[13px] font-extrabold tracking-[0.04em] uppercase transition-transform cursor-pointer active:scale-95',
+                        isActive
+                          ? `sign-${signTone} -translate-y-0.5`
+                          : 'sign-paper hover:bg-white',
+                      )}
+                    >
+                      <span>{stage === 'Toate scenele' ? 'Toate' : stage}</span>
+                      {selectedOnStage > 0 ? (
+                        <span
+                          className={cn(
+                            'inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 font-mono text-[11px] font-bold tabular-nums',
+                            isActive
+                              ? signTone === 'blue' || signTone === 'ink'
+                                ? 'bg-paper text-ink'
+                                : 'bg-ink text-paper'
+                              : 'bg-pink text-ink ring-[1.5px] ring-ink',
+                          )}
+                        >
+                          {selectedOnStage}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Lineup road */}
+            <section
+              ref={lineupRoadRef}
+              aria-label="Program concerte 16:00 – 03:00"
+              className="relative mt-5"
+            >
+              <div
+                aria-hidden="true"
+                className="road-spine absolute top-0 bottom-0 left-[6px] w-7 rounded-[5px]"
+              >
+                <ScrollRoadArrow containerRef={lineupRoadRef} />
+              </div>
+              <div className="space-y-6 pl-[58px]">
+                {groupedByHour.map((group) => (
+                  <div key={group.hourKey} className="space-y-5">
+                    <LaneDivider label={group.label} />
+                    <div className="space-y-5">
+                      {group.sets.map((artist) => (
+                        <div key={artist.id} className="space-y-1">
                           <ArtistCard
-                            key={artist.id}
                             artist={artist}
                             selected={selectedIdSet.has(artist.id)}
                             hasConflict={overlappingIds.has(artist.id)}
                             onToggle={toggleArtist}
                           />
-                        ))}
-                      </div>
+                          {artist.overrideNoteRo ? (
+                            <p className="inline-flex items-center rounded-[6px] border border-ink bg-pink-soft px-2 py-0.5 font-mono text-[11px] font-bold text-ink">
+                              Orar live: {artist.overrideNoteRo}
+                            </p>
+                          ) : null}
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </section>
-
-              {/* Bottom pinned cardstock dock */}
-              <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30">
-                <div className="mx-auto w-full max-w-md px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] md:max-w-lg">
-                  <div className="pointer-events-auto sticker flex items-center justify-between gap-3 bg-paper p-2.5 pl-4 text-ink">
-                    <div className="min-w-0">
-                      <p
-                        id="selected-artists-count"
-                        className="text-[15px] leading-tight font-extrabold text-ink"
-                      >
-                        {selectedArtists.length === 0 ? (
-                          '0 artiști aleși'
-                        ) : (
-                          <>
-                            <FlipNumber value={selectedArtists.length} className="text-ultramarine" />{' '}
-                            {formatArtistCountRo(selectedArtists.length).replace(/^\d+\s*/, '')}
-                          </>
-                        )}
-                      </p>
-                      <p className="font-mono text-[12px] leading-snug font-semibold text-ink-2 tabular-nums">
-                        {selectedArtists.length === 0
-                          ? `${groupSize} pers · buffer ${concertBufferMinutes}m`
-                          : overlappingIds.size > 0
-                            ? 'Include suprapuneri'
-                            : `${groupSize} pers · buffer ${concertBufferMinutes}m`}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      id="view-my-schedule-btn"
-                      disabled={!hasPicks}
-                      onClick={openSchedule}
-                      className={cn(
-                        'road-sign inline-flex min-h-[50px] shrink-0 items-center justify-center gap-2 px-4 text-[14px] font-extrabold transition-transform',
-                        hasPicks
-                          ? 'sign-green hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer'
-                          : 'sign-paper cursor-not-allowed opacity-55',
-                      )}
-                    >
-                      <span>Vezi programul meu</span>
-                      <ArrowRight className="h-5 w-5" strokeWidth={3} />
-                    </button>
                   </div>
-                </div>
+                ))}
               </div>
-            </motion.div>
-          )}
-        </>
+            </section>
+          </motion.div>
+        )}
       </main>
 
-      {/* Folded festival pocket-guide bottom sheet */}
+      {/* Single Persistent Bottom Planner Bar + Conversational Sheet */}
+      <FanPlannerSheet
+        crewId={crewId}
+        open={plannerOpen}
+        onOpenChange={setPlannerOpen}
+        onUiDirectives={handleAgentUiDirectives}
+      />
+
+      {/* Group Settings, Shareable Crew Code & Quick Profile Switcher Sheet */}
       <AnimatePresence>
         {settingsOpen ? (
           <motion.div
@@ -527,13 +693,23 @@ export function LineupOnboardingPage() {
               exit={motionKit.reduced ? { opacity: 0 } : { y: '100%' }}
               transition={motionKit.glide}
             >
-              {/* Pocket-guide fold tab */}
-              <div aria-hidden="true" className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-ink/20" />
+              <div
+                aria-hidden="true"
+                className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-ink/20"
+              />
 
               <div className="flex items-start justify-between gap-3">
-                <h2 id="trip-settings-title" className="font-display text-[28px] leading-none text-ink">
-                  Setările drumului
-                </h2>
+                <div>
+                  <h2
+                    id="trip-settings-title"
+                    className="font-display text-[26px] leading-none text-ink"
+                  >
+                    Grupul Tău · {effectiveCrew.joinCode}
+                  </h2>
+                  <p className="mt-1 text-[13px] font-semibold text-ink-2">
+                    Trimite codul prietenilor ca să vedeți aceleași bilete
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => setSettingsOpen(false)}
@@ -544,6 +720,7 @@ export function LineupOnboardingPage() {
                 </button>
               </div>
 
+              {/* Group size */}
               <div className="mt-5">
                 <p className="flex items-center gap-2 text-[15px] font-extrabold text-ink">
                   <IconUsers size={18} className="text-ultramarine" />
@@ -558,9 +735,9 @@ export function LineupOnboardingPage() {
                         type="button"
                         id={`group-size-btn-${size}`}
                         aria-pressed={active}
-                        onClick={() => setGroupSize(size)}
+                        onClick={() => updateGroupSize(size)}
                         className={cn(
-                          'min-h-[48px] rounded-[12px] border-2 font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
+                          'min-h-[46px] rounded-[12px] border-2 font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
                           active
                             ? 'border-ink bg-pink text-ink shadow-[0_0_0_2px_var(--color-ultramarine)]'
                             : 'border-ink/25 bg-paper-bg text-ink hover:border-ink hover:bg-white',
@@ -573,6 +750,36 @@ export function LineupOnboardingPage() {
                 </div>
               </div>
 
+              {/* Current zone */}
+              <div className="mt-5">
+                <p className="flex items-center gap-2 text-[15px] font-extrabold text-ink">
+                  <IconPin size={18} className="text-arrow-deep" />
+                  Unde sunteți acum?
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {FESTIVAL_ZONE_OPTIONS.map((z) => {
+                    const active = effectiveCrew.originAnchorId === z.id;
+                    return (
+                      <button
+                        key={z.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => updateOriginZone(z.id)}
+                        className={cn(
+                          'min-h-[42px] rounded-[10px] border-2 px-3 text-[13px] font-extrabold cursor-pointer',
+                          active
+                            ? 'border-ink bg-ultramarine text-paper'
+                            : 'border-ink/25 bg-paper-bg text-ink',
+                        )}
+                      >
+                        {z.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Buffer minutes */}
               <div className="mt-5">
                 <p className="flex items-center gap-2 text-[15px] font-extrabold text-ink">
                   <IconClock size={18} className="text-pink-deep" />
@@ -587,9 +794,9 @@ export function LineupOnboardingPage() {
                         type="button"
                         id={`buffer-btn-${buf}`}
                         aria-pressed={active}
-                        onClick={() => setConcertBufferMinutes(buf)}
+                        onClick={() => updateBuffer(buf)}
                         className={cn(
-                          'min-h-[48px] rounded-[12px] border-2 font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
+                          'min-h-[46px] rounded-[12px] border-2 font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
                           active
                             ? 'border-ink bg-arrow text-ink shadow-[0_0_0_2px_var(--color-ink)]'
                             : 'border-ink/25 bg-paper-bg text-ink hover:border-ink hover:bg-white',
@@ -602,12 +809,80 @@ export function LineupOnboardingPage() {
                 </div>
               </div>
 
+              {/* Join existing crew by code or switch profile */}
+              <div className="mt-5 rounded-[14px] border-2 border-ink/20 bg-paper-dim p-3.5">
+                <p className="text-[13px] font-extrabold text-ink">
+                  Ai codul unui prieten? (ex: NIB-P2)
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={joinCodeInput}
+                    onChange={(e) => setJoinCodeInput(e.target.value)}
+                    placeholder="NIB-XX"
+                    className="h-11 min-w-0 flex-1 rounded-[10px] border-2 border-ink bg-paper px-3 font-mono text-[16px] font-bold uppercase text-ink"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleJoinByCode()}
+                    className="road-sign sign-blue inline-flex h-11 shrink-0 items-center px-4 text-[13px] font-extrabold whitespace-nowrap cursor-pointer"
+                  >
+                    Intră în grup
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCreateFreshCrew()}
+                  className="road-sign sign-paper mt-2 inline-flex min-h-[42px] w-full items-center justify-center px-3 text-[12.5px] font-extrabold whitespace-nowrap cursor-pointer"
+                >
+                  Creează un grup nou
+                </button>
+
+                {/* Collapsible quick switcher across active crews with explicit demo caption */}
+                {Object.keys(snapshot.crews).length > 1 ? (
+                  <details className="mt-3 rounded-[10px] border border-dashed border-ink/30 bg-paper-bg p-2.5">
+                    <summary className="cursor-pointer text-[11.5px] font-extrabold text-ink-2">
+                      Pentru demo: comută rapid între grupuri pe același ecran
+                    </summary>
+                    <p className="mt-1 text-[11px] leading-snug font-semibold text-ink-2">
+                      Îți permite să preiei oricare alt grup din festival (ex: Grupul Plaza) ca să aprobi manual o rocadă fără al doilea telefon.
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {Object.values(snapshot.crews)
+                        .slice(0, 10)
+                        .map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => void handleSwitchToCrew(c.id)}
+                            className={cn(
+                              'rounded-[8px] border px-2 py-1 font-mono text-[11px] font-bold cursor-pointer',
+                              c.id === crewId
+                                ? 'border-ink bg-ink text-arrow'
+                                : 'border-ink/30 bg-paper text-ink',
+                            )}
+                          >
+                            {c.name} ({c.joinCode})
+                          </button>
+                        ))}
+                    </div>
+                  </details>
+                ) : null}
+
+                {joinCodeFeedback ? (
+                  <p className="mt-2 text-[12px] font-extrabold text-ultramarine">
+                    {joinCodeFeedback}
+                  </p>
+                ) : null}
+              </div>
+
               <button
                 type="button"
                 onClick={() => setSettingsOpen(false)}
-                className="road-sign sign-green mt-6 inline-flex min-h-[52px] w-full items-center justify-center gap-2 text-[15px] font-extrabold cursor-pointer active:scale-[0.98]"
+                className="road-sign sign-green mt-5 inline-flex min-h-[50px] w-full items-center justify-center gap-2 text-[15px] font-extrabold cursor-pointer active:scale-[0.98]"
               >
-                Gata, la drum
+                Salvează
                 <ArrowRight className="h-5 w-5" strokeWidth={3} />
               </button>
             </motion.div>

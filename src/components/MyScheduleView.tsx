@@ -2,6 +2,12 @@ import { useRef } from 'react';
 import { motion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import type { ArtistSet } from '@/data/mockLineup';
+import type {
+  BookingPass,
+  FlowQueuePass,
+  SessionSlot,
+  StandbyRequest,
+} from '@/core/domain/types';
 import {
   buildScheduleTimeline,
   formatArtistCountRo,
@@ -15,6 +21,7 @@ import {
   IconClock,
   IconPin,
   IconShield,
+  IconTicket,
   IconUTurn,
   IconWalk,
   IconWave,
@@ -27,6 +34,11 @@ export interface MyScheduleViewProps {
   selectedArtists: ArtistSet[];
   groupSize: number;
   concertBufferMinutes: number;
+  myBookings?: readonly BookingPass[];
+  myFlowPasses?: readonly FlowQueuePass[];
+  myStandbyRequests?: readonly StandbyRequest[];
+  sessions?: Record<string, SessionSlot>;
+  onOpenPasses?: () => void;
   onBack: () => void;
   onOpenSettings: () => void;
   onExploreMapNow: () => void;
@@ -56,6 +68,11 @@ export function MyScheduleView({
   selectedArtists,
   groupSize,
   concertBufferMinutes,
+  myBookings = [],
+  myFlowPasses = [],
+  myStandbyRequests = [],
+  sessions = {},
+  onOpenPasses,
   onBack,
   onOpenSettings,
   onExploreMapNow,
@@ -78,7 +95,7 @@ export function MyScheduleView({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.25 }}
-      className="pb-16"
+      className="pb-28"
     >
       {/* Headline */}
       <section className="pt-2 pb-4">
@@ -163,6 +180,72 @@ export function MyScheduleView({
               Ai artiști care se suprapun ca orar. Îi păstrăm pe toți în program, dar
               poți reveni oricând din „Modifică artiștii” ca să alegi unul singur.
             </p>
+          </div>
+        ) : null}
+
+        {myBookings.length > 0 ||
+        myFlowPasses.length > 0 ||
+        myStandbyRequests.length > 0 ? (
+          <div
+            data-testid="program-active-stops-card"
+            className="sticker mt-4 space-y-2.5 bg-paper p-4 text-ink"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[12px] font-extrabold tracking-[0.08em] text-ink-2 uppercase">
+                Rezervările &amp; Opririle Tale
+              </p>
+              {onOpenPasses ? (
+                <button
+                  type="button"
+                  onClick={onOpenPasses}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-[8px] border-[1.5px] border-ink bg-arrow px-2.5 text-[12px] font-extrabold text-ink cursor-pointer"
+                >
+                  <IconTicket size={14} />
+                  <span>Bilete QR</span>
+                </button>
+              ) : null}
+            </div>
+
+            {myBookings.map((bk) => {
+              const sess = sessions[bk.sessionId];
+              return (
+                <div
+                  key={bk.id}
+                  className="flex items-center justify-between gap-2 rounded-[10px] bg-arrow-soft px-3 py-2 text-[13px] font-bold"
+                >
+                  <span>
+                    {bk.venueName}
+                    {sess ? ` · ${sess.startHHMM}–${sess.endHHMM}` : ''}
+                  </span>
+                  <span className="shrink-0 font-mono text-[11.5px] whitespace-nowrap">
+                    {bk.passCode}
+                  </span>
+                </div>
+              );
+            })}
+
+            {myFlowPasses.map((fp) => (
+              <div
+                key={fp.id}
+                className="flex items-center justify-between gap-2 rounded-[10px] bg-ultramarine-soft px-3 py-2 text-[13px] font-bold"
+              >
+                <span className="truncate">
+                  {fp.stops.map((s) => s.venueName).join(' → ')}
+                </span>
+                <span className="shrink-0 font-mono text-[11.5px] whitespace-nowrap">
+                  {fp.passCode}
+                </span>
+              </div>
+            ))}
+
+            {myStandbyRequests.map((stb) => (
+              <div
+                key={stb.id}
+                className="rounded-[10px] bg-paper-dim px-3 py-2 text-[12.5px] font-bold text-ink-2"
+              >
+                În așteptare ({stb.partySize} pers.) — te anunțăm imediat ce se eliberează un loc.
+              </div>
+            ))}
           </div>
         ) : null}
       </section>

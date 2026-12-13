@@ -2,7 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import { liveVenuesPlugin } from './viteLiveVenuesPlugin';
 
 function getPrivateLanPriority(ip: string): number {
@@ -68,5 +68,9 @@ export default defineConfig({
         },
       },
     },
+  },
+  test: {
+    testTimeout: 90_000,
+    hookTimeout: 25_000,
   },
 });

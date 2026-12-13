@@ -4,9 +4,17 @@ dist
 dist-ssr
 *.local
 
-# Vercel & environment files
+# Vercel & environment files (never commit API keys or local secrets)
 .vercel
+.env
+.env.local
+.env.*.local
 .env*
+envlocal
+
+# Local runtime state cache
+.cache
+.cache/
 
 # Editor & OS files
 .vscode/*
