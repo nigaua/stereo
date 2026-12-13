@@ -26,6 +26,7 @@ import {
 import { FestivalMap3DView } from '@/components/map/FestivalMap3DView';
 import { VenueRankingCard } from '@/components/VenueRankingCard';
 import { BubbleText, FlipNumber } from '@/components/brand/Brand';
+import { MaskingTape, PaperBurst } from '@/components/brand/PaperEffects';
 import {
   CATEGORY_ICON,
   IconAll,
@@ -75,6 +76,7 @@ export function MapExplorerView({
   const [submittingRoute, setSubmittingRoute] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [qrExpanded, setQrExpanded] = useState(true);
+  const [routeBurstCount, setRouteBurstCount] = useState(0);
 
   const initialOrigin: MapAnchorPoint = useMemo(() => {
     if (usePreviousStageStart && windowContext) {
@@ -227,6 +229,7 @@ export function MapExplorerView({
       }
       setConfirmedStopIds(chainedStops.map((s) => s.id));
       setQrExpanded(true);
+      setRouteBurstCount((c) => c + 1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setRouteError(
@@ -282,7 +285,7 @@ export function MapExplorerView({
             type="button"
             id="back-to-schedule-btn"
             onClick={onBack}
-            className="road-sign sign-asphalt inline-flex min-h-[44px] items-center gap-2 px-3 text-[13px] font-extrabold whitespace-nowrap cursor-pointer active:scale-95"
+            className="road-sign sign-paper inline-flex min-h-[44px] items-center gap-2 px-3 text-[13px] font-extrabold whitespace-nowrap cursor-pointer active:scale-95"
           >
             <IconUTurn size={18} />
             <span>Înapoi la program</span>
@@ -292,24 +295,24 @@ export function MapExplorerView({
             data-testid="live-sse-pill"
             role="status"
             className={cn(
-              'inline-flex min-h-[32px] items-center gap-1.5 rounded-full px-2.5 font-mono text-[12px] font-bold',
-              connected ? 'bg-arrow text-ink' : 'bg-signal text-ink',
+              'stamp text-[12px]',
+              connected ? 'stamp-green' : 'bg-pink-soft text-ink border-ink',
             )}
           >
-            <LiveBeacon live={connected} className={connected ? 'bg-ink' : ''} />
+            <LiveBeacon live={connected} className={connected ? 'bg-ink' : 'bg-pink-deep'} />
             <span>{connected ? 'LIVE' : 'SYNC'}</span>
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {windowContext ? (
-            <span className="road-sign sign-yellow inline-flex min-h-[38px] items-center gap-1.5 px-3 font-mono text-[13px] font-bold whitespace-nowrap tabular-nums">
+            <span className="road-sign sign-pink-soft inline-flex min-h-[38px] items-center gap-1.5 px-3 font-mono text-[13px] font-bold whitespace-nowrap tabular-nums">
               Buget <FlipNumber value={windowContext.usableBudgetMinutes} />m →{' '}
               {windowContext.toStage} ({windowContext.targetArrivalHHMM})
             </span>
           ) : (
             <span className="road-sign sign-paper inline-flex min-h-[38px] items-center gap-2 px-3 text-[13px] font-bold">
-              <IconPin size={15} />
+              <IconPin size={15} className="text-ultramarine" />
               Explorare liberă (buffer {concertBufferMinutes}m)
             </span>
           )}
@@ -319,24 +322,27 @@ export function MapExplorerView({
               type="button"
               id="toggle-start-anchor-btn"
               onClick={() => setUsePreviousStageStart((prev) => !prev)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-paper px-3 text-[13px] font-bold whitespace-nowrap text-ink hover:bg-white cursor-pointer"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border-2 border-ink bg-paper px-3 text-[13px] font-bold whitespace-nowrap text-ink shadow-[0_2px_6px_rgb(20_20_20/0.12)] hover:bg-pink-soft cursor-pointer"
             >
-              <IconPin size={15} />
+              <IconPin size={15} className="text-pink-deep" />
               <span>
                 Plecare: {initialOrigin.shortLabel}
-                <span className="ml-1.5 text-ink/55">· schimbă</span>
+                <span className="ml-1.5 text-ink-2">· schimbă</span>
               </span>
             </button>
           ) : (
-            <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-paper px-3 text-[13px] font-bold text-ink">
-              <IconUsers size={14} /> {groupSize} · <IconPin size={14} /> {initialOrigin.shortLabel}
+            <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border-2 border-ink bg-paper px-3 text-[13px] font-bold text-ink">
+              <IconUsers size={14} className="text-ultramarine" /> {groupSize} ·{' '}
+              <IconPin size={14} className="text-pink-deep" /> {initialOrigin.shortLabel}
             </span>
           )}
         </div>
       </div>
 
-      {/* 2. Interactive 3D festival map */}
-      <div className="mt-4">
+      {/* 2. Interactive 3D festival map pinned onto the paper zine with masking tape */}
+      <div className="relative mt-5">
+        <MaskingTape rotate={-9} className="absolute -top-2.5 left-5 z-20 w-20" />
+        <MaskingTape rotate={8} className="absolute -top-2.5 right-5 z-20 w-20" />
         <FestivalMap3DView
           allVenues={venues}
           candidateOptions={showRankings ? allCandidates : []}
@@ -360,10 +366,15 @@ export function MapExplorerView({
             exit={{ opacity: 0, scale: 0.96 }}
             transition={motionKit.slap}
             className={cn(
-              'sticker mt-5 space-y-4 p-4 text-ink',
-              confirmedStopIds ? 'bg-arrow' : !chainSummary.fitsInBudget ? 'bg-stop-soft' : 'bg-paper',
+              'sticker relative mt-5 space-y-4 p-4 text-ink',
+              confirmedStopIds
+                ? 'bg-arrow-soft'
+                : !chainSummary.fitsInBudget
+                  ? 'bg-pink-soft'
+                  : 'bg-paper',
             )}
           >
+            <PaperBurst trigger={routeBurstCount} />
             <div>
               <p className="text-[13px] font-extrabold tracking-[0.08em] uppercase">
                 {confirmedStopIds
@@ -431,7 +442,7 @@ export function MapExplorerView({
             </ol>
 
             {!chainSummary.fitsInBudget && windowContext ? (
-              <div role="alert" className="flex items-start gap-2 rounded-[10px] bg-stop px-3 py-2.5 text-[14px] font-bold">
+              <div role="alert" className="flex items-start gap-2 rounded-[10px] border-2 border-ink bg-pink-deep px-3 py-2.5 text-[14px] font-bold text-paper">
                 <IconStop size={18} className="mt-0.5 shrink-0" />
                 Cozile live s-au mărit și ruta depășește acum ținta ta la {windowContext.toStage}.
                 Elimină o oprire ca să ajungi la timp.
@@ -439,7 +450,7 @@ export function MapExplorerView({
             ) : null}
 
             {routeError ? (
-              <div role="alert" className="flex items-start gap-2 rounded-[10px] bg-stop px-3 py-2.5 text-[14px] font-bold">
+              <div role="alert" className="flex items-start gap-2 rounded-[10px] border-2 border-ink bg-pink-deep px-3 py-2.5 text-[14px] font-bold text-paper">
                 <IconStop size={18} className="mt-0.5 shrink-0" />
                 {routeError}
               </div>
@@ -452,7 +463,7 @@ export function MapExplorerView({
                     type="button"
                     onClick={() => setQrExpanded((prev) => !prev)}
                     aria-expanded={qrExpanded}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-[10px] bg-ink px-3 text-[13px] font-extrabold text-arrow cursor-pointer"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-[10px] border-2 border-ink bg-ink px-3 text-[13px] font-extrabold text-arrow cursor-pointer active:scale-95"
                   >
                     <QrCode className="h-4 w-4" />
                     <span>{qrExpanded ? 'Ascunde QR Pass' : 'Arată QR Pass'}</span>
@@ -463,34 +474,49 @@ export function MapExplorerView({
                     id="cancel-confirmed-route-btn"
                     disabled={submittingRoute}
                     onClick={() => void handleCancelConfirmedRoute()}
-                    className="inline-flex min-h-[44px] items-center rounded-[10px] bg-paper px-3 text-[13px] font-extrabold text-ink ring-[2px] ring-ink hover:bg-white cursor-pointer disabled:opacity-50"
+                    className="inline-flex min-h-[44px] items-center rounded-[10px] border-2 border-ink bg-paper px-3 text-[13px] font-extrabold text-ink hover:bg-pink-soft cursor-pointer disabled:opacity-50"
                   >
                     Anulează ruta
                   </button>
                 </div>
 
+                {/* Printable serrated paper Queue Pass receipt */}
                 <AnimatePresence initial={false}>
                   {qrExpanded ? (
                     <motion.div
                       key="pass"
-                      initial={motionKit.reduced ? { opacity: 0 } : { opacity: 0, y: -8, rotate: -2 }}
-                      animate={{ opacity: 1, y: 0, rotate: 0 }}
-                      exit={{ opacity: 0 }}
-                      transition={motionKit.slap}
-                      className="flex items-center gap-4 rounded-[14px] bg-ink p-3.5 text-paper"
+                      initial={motionKit.reduced ? { opacity: 0 } : { opacity: 0, y: -22, scaleY: 0.88 }}
+                      animate={{ opacity: 1, y: 0, scaleY: 1 }}
+                      exit={{ opacity: 0, y: -12 }}
+                      transition={motionKit.printOut}
+                      style={{ transformOrigin: '50% 0%' }}
+                      className="overflow-hidden drop-shadow-[0_8px_16px_rgb(20_20_20/0.22)]"
                     >
-                      <div className="shrink-0 rounded-[10px] bg-white p-2">
-                        <QRCodeSVG value={passCode} size={84} bgColor="#FFFFFF" fgColor="#121212" level="M" />
+                      <div aria-hidden="true" className="receipt-tooth-top bg-paper" />
+                      <div className="border-x-2 border-ink bg-paper px-4 py-3.5 text-ink">
+                        <div className="flex items-center justify-between border-b-2 border-dashed border-ink/25 pb-2">
+                          <span className="font-display text-[22px] leading-none text-pink" style={{ textShadow: '1.2px 1.2px 0 #2E33E6' }}>
+                            Fast-Pass
+                          </span>
+                          <span className="stamp text-[10px]">REZERVAT LIVE</span>
+                        </div>
+                        <div className="mt-3 flex items-center gap-4">
+                          <div className="shrink-0 rounded-[8px] border-2 border-ink bg-white p-2">
+                            <QRCodeSVG value={passCode} size={84} bgColor="#FFFFFF" fgColor="#141414" level="M" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-mono text-[13px] font-bold text-ink">
+                              Multi-stop · {groupSize} pers.
+                            </p>
+                            <p className="mt-1 text-[13px] leading-relaxed text-ink-2">
+                              Cod <strong className="font-mono text-ultramarine">{passCode}</strong>. Locațiile
+                              alese au primit instant <strong className="text-ink">+{groupSize}</strong> în
+                              queue-ul virtual.
+                            </p>
+                          </div>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="font-display text-[22px] leading-none text-pink">Fast-Pass</p>
-                        <p className="mt-1 text-[13px] font-bold">Multi-stop · {groupSize} pers.</p>
-                        <p className="mt-1.5 text-[13px] leading-relaxed text-ink-2">
-                          Cod <strong className="font-mono text-arrow">{passCode}</strong>. Locațiile
-                          alese au primit instant <strong className="text-paper">+{groupSize}</strong> în
-                          queue-ul virtual.
-                        </p>
-                      </div>
+                      <div aria-hidden="true" className="receipt-tooth-bottom bg-paper" />
                     </motion.div>
                   ) : null}
                 </AnimatePresence>
@@ -618,7 +644,11 @@ export function MapExplorerView({
                     <span
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums',
-                        liveCnt > 0 ? 'bg-ink text-arrow' : 'bg-ink/15',
+                        liveCnt > 0
+                          ? 'bg-ink text-arrow'
+                          : brand.tone === 'ink' || brand.tone === 'blue'
+                            ? 'bg-paper/20 text-paper'
+                            : 'bg-ink/15 text-ink',
                       )}
                     >
                       <LiveBeacon live={liveCnt > 0} />
@@ -679,7 +709,7 @@ export function MapExplorerView({
               onClick={() => setSelectedCategory('all')}
               className={cn(
                 'road-sign inline-flex min-h-[44px] shrink-0 items-center gap-1.5 px-3.5 text-[13px] font-extrabold cursor-pointer active:scale-95',
-                effectiveCategory === 'all' ? 'sign-green' : 'sign-asphalt',
+                effectiveCategory === 'all' ? 'sign-green' : 'sign-paper',
               )}
             >
               <IconAll size={16} />
@@ -699,7 +729,7 @@ export function MapExplorerView({
                   onClick={() => setSelectedCategory(catId)}
                   className={cn(
                     'road-sign inline-flex min-h-[44px] shrink-0 items-center gap-1.5 px-3.5 text-[13px] font-extrabold cursor-pointer active:scale-95',
-                    active ? `sign-${brand.tone}` : 'sign-asphalt',
+                    active ? `sign-${brand.tone}` : 'sign-paper',
                   )}
                 >
                   <Icon size={16} />
@@ -710,7 +740,7 @@ export function MapExplorerView({
           </div>
 
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="text-[17px] leading-tight font-extrabold text-lane">
+            <h2 className="text-[17px] leading-tight font-extrabold text-ink">
               {chainedStops.length > 0
                 ? `Oprirea #${chainedStops.length + 1} din ${chainSummary.currentOriginLabel}`
                 : 'Clasament live: cel mai rapid până la scenă'}
@@ -726,7 +756,7 @@ export function MapExplorerView({
                 Niciun operator din categoria asta n-a introdus încă date live. Așteptăm
                 actualizări în timp real…
               </p>
-              <p className="text-[14px] leading-relaxed text-ink/70">
+              <p className="text-[14px] leading-relaxed text-ink-2">
                 Imediat ce un manager publică coada pe{' '}
                 <span className="font-mono font-bold text-ultramarine">/staff</span>, lista și
                 harta 3D se actualizează aici fără refresh.
@@ -738,11 +768,11 @@ export function MapExplorerView({
           rankedResult.feasible.length === 0 &&
           chainedStops.length === 0 &&
           windowContext ? (
-            <div id="faleza-fallback-banner" className="road-sign sign-blue anim-wave-bob space-y-1.5 p-4">
-              <p className="inline-flex items-center gap-2 text-[13px] font-extrabold tracking-[0.08em] uppercase">
+            <div id="faleza-fallback-banner" className="road-sign sign-blue halftone-overlay anim-wave-bob relative overflow-hidden space-y-1.5 p-4">
+              <p className="relative z-10 inline-flex items-center gap-2 text-[13px] font-extrabold tracking-[0.08em] uppercase">
                 <IconWave size={18} /> Recomandare SetRoute
               </p>
-              <p className="text-[15px] leading-relaxed">
+              <p className="relative z-10 text-[15px] leading-relaxed">
                 Nu încape nicio oprire fără grabă. Plimbați-vă pe faleză direct spre{' '}
                 <strong>{windowContext.toStage}</strong>.
               </p>
@@ -768,7 +798,7 @@ export function MapExplorerView({
 
           {rankedResult.infeasible.length > 0 ? (
             <div className="space-y-3 pt-2">
-              <p className="inline-flex items-center gap-2 text-[13px] font-extrabold tracking-[0.08em] text-stop uppercase">
+              <p className="inline-flex items-center gap-2 text-[13px] font-extrabold tracking-[0.08em] text-pink-deep uppercase">
                 <IconStop size={16} /> Nu încap în timpul rămas
               </p>
               {rankedResult.infeasible.map((opt) => (
@@ -789,7 +819,7 @@ export function MapExplorerView({
           {rankedResult.offlineCount > 0 ? (
             <p
               id="offline-venues-note"
-              className="rounded-[12px] bg-asphalt-raised px-3.5 py-3 text-center text-[13px] font-semibold text-ink-2"
+              className="rounded-[12px] border-2 border-dashed border-ink/25 bg-paper px-3.5 py-3 text-center text-[13px] font-semibold text-ink-2"
             >
               {rankedResult.offlineCount}{' '}
               {rankedResult.offlineCount === 1

@@ -33,8 +33,8 @@ interface Segment {
 }
 
 /**
- * Venue ranking sticker: rank sign, one road bar for the whole leg,
- * one verdict line, one green action. Select and add are separate buttons.
+ * Venue ranking cardstock slip: rank sign, logo-pure 5-ink time bar,
+ * one verdict line, one route-green action. Select and add are separate buttons.
  */
 export function VenueRankingCard({
   option,
@@ -62,8 +62,8 @@ export function VenueRankingCard({
   const CatIcon = CATEGORY_ICON[venue.category];
 
   const segments: Segment[] = [
-    { key: 'walk', label: 'Mers', minutes: walkToVenueMinutes, barClass: 'bg-lane', icon: IconWalk },
-    { key: 'queue', label: 'Coadă', minutes: timing.queueWaitMinutes, barClass: 'bg-signal', icon: IconQueue },
+    { key: 'walk', label: 'Mers', minutes: walkToVenueMinutes, barClass: 'bg-paper', icon: IconWalk },
+    { key: 'queue', label: 'Coadă', minutes: timing.queueWaitMinutes, barClass: 'bg-pink', icon: IconQueue },
     {
       key: 'service',
       label: venue.groupOrderTogether || groupSize === 1 ? 'Comandă/Intrare' : `Intrare (${groupSize} pers)`,
@@ -71,7 +71,7 @@ export function VenueRankingCard({
       barClass: 'bg-ultramarine',
       icon: IconClock,
     },
-    { key: 'dwell', label: 'Stat', minutes: timing.dwellMinutes, barClass: 'bg-mint', icon: CatIcon },
+    { key: 'dwell', label: 'Stat', minutes: timing.dwellMinutes, barClass: 'bg-pink-soft', icon: CatIcon },
     ...(windowContext
       ? [
           {
@@ -101,11 +101,13 @@ export function VenueRankingCard({
       className={cn(
         'sticker relative overflow-hidden text-ink transition-[background-color,box-shadow] duration-200',
         !fitsInBudget ? 'bg-paper-dim' : 'bg-paper',
-        selected && fitsInBudget && 'shadow-[0_0_0_3px_var(--color-paper),0_0_0_7px_var(--color-ultramarine),0_14px_24px_-8px_rgb(0_0_0/0.7)]',
+        selected &&
+          fitsInBudget &&
+          'shadow-[0_0_0_3px_var(--color-paper),0_0_0_6px_var(--color-ultramarine),0_14px_24px_-10px_rgb(46_51_230/0.32)]',
       )}
     >
       {!fitsInBudget ? (
-        <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1.5 bg-stop" />
+        <span aria-hidden="true" className="caution-tape block h-2 w-full" />
       ) : null}
 
       <button
@@ -120,7 +122,7 @@ export function VenueRankingCard({
           <span
             className={cn(
               'road-sign flex h-14 w-14 shrink-0 flex-col items-center justify-center',
-              !fitsInBudget ? 'sign-stop' : rank === 1 ? 'sign-green' : 'sign-asphalt',
+              !fitsInBudget ? 'sign-stop' : rank === 1 ? 'sign-green' : 'sign-ink',
             )}
           >
             {!fitsInBudget ? (
@@ -134,7 +136,7 @@ export function VenueRankingCard({
             <div className="flex flex-wrap items-center gap-1.5">
               <span
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-[6px] px-1.5 py-[3px] text-[11px] leading-none font-extrabold tracking-[0.06em] uppercase ring-[1.5px] ring-ink',
+                  'inline-flex items-center gap-1 rounded-[5px] px-1.5 py-[3px] text-[11px] leading-none font-extrabold tracking-[0.06em] uppercase ring-[1.5px] ring-ink',
                   cat.chip,
                 )}
               >
@@ -145,11 +147,11 @@ export function VenueRankingCard({
                 <span className="text-[12px] font-extrabold text-arrow-deep">Cel mai rapid</span>
               ) : null}
               {!fitsInBudget ? (
-                <span className="text-[12px] font-extrabold text-[#b8360c]">Blocat</span>
+                <span className="text-[12px] font-extrabold text-pink-deep">Blocat</span>
               ) : null}
             </div>
-            <h3 className="mt-1 text-[18px] leading-tight font-extrabold">{venue.name}</h3>
-            <p className="mt-0.5 truncate text-[13px] font-medium text-ink/70">
+            <h3 className="mt-1 text-[18px] leading-tight font-extrabold text-ink">{venue.name}</h3>
+            <p className="mt-0.5 truncate text-[13px] font-medium text-ink-2">
               {venue.serviceMode === 'PARALLEL_STATIONS'
                 ? `${venue.activeStations} ${venue.activeStations === 1 ? 'stație' : 'stații/cabine'} · ${timing.totalQueuePeople} la coadă${venue.groupOrderTogether ? ' · comandă comună' : ''}`
                 : `Ture de ${venue.batchCapacity} locuri (${venue.availableSpotsNow} libere) · ${timing.totalQueuePeople} la coadă`}
@@ -157,20 +159,20 @@ export function VenueRankingCard({
           </div>
 
           <div className="shrink-0 text-right">
-            <p className="font-mono text-[30px] leading-none font-bold tracking-tight">
+            <p className="font-mono text-[30px] leading-none font-bold tracking-tight text-ink">
               <FlipNumber value={headline} />
             </p>
-            <p className="mt-1 text-[11px] font-extrabold tracking-[0.06em] text-ink/65 uppercase">
+            <p className="mt-1 text-[11px] font-extrabold tracking-[0.06em] text-ink-2 uppercase">
               {windowContext ? 'min total' : 'gata în min'}
             </p>
           </div>
         </div>
 
-        {/* Road bar: one leg, five segments */}
+        {/* Road bar: one leg, logo-pure 5-ink segments */}
         <div className="mt-3.5">
           <div
             aria-hidden="true"
-            className="flex h-3 w-full gap-[3px] overflow-hidden rounded-full bg-ink p-[2px]"
+            className="flex h-3.5 w-full gap-[3px] overflow-hidden rounded-full border-[1.5px] border-ink bg-ink p-[2px]"
           >
             {visibleSegments.map((s) => (
               <span
@@ -180,12 +182,15 @@ export function VenueRankingCard({
               />
             ))}
           </div>
-          <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[12px] font-semibold text-ink/80 tabular-nums">
+          <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[12px] font-semibold text-ink-2 tabular-nums">
             {visibleSegments.map((s) => {
               const Icon = s.icon;
               return (
                 <li key={s.key} className="inline-flex items-center gap-1">
-                  <span aria-hidden="true" className={cn('h-2 w-2 rounded-full ring-1 ring-ink/40', s.barClass)} />
+                  <span
+                    aria-hidden="true"
+                    className={cn('h-2.5 w-2.5 rounded-full border border-ink', s.barClass)}
+                  />
                   <Icon size={13} />
                   <span>
                     {s.label}: {s.minutes}m
@@ -202,13 +207,13 @@ export function VenueRankingCard({
           <p
             data-testid={`budget-verdict-${venue.id}`}
             className={cn(
-              'flex items-center gap-2 rounded-[10px] px-3 py-2 text-[14px] leading-snug font-bold',
-              fitsInBudget ? 'bg-arrow-soft text-ink' : 'bg-stop-soft text-ink',
+              'flex items-center gap-2 rounded-[10px] border-[1.5px] border-ink/25 px-3 py-2 text-[14px] leading-snug font-bold',
+              fitsInBudget ? 'bg-arrow-soft text-ink' : 'bg-pink-soft text-ink',
             )}
           >
             {fitsInBudget ? (
               <>
-                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-arrow text-ink">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ink bg-arrow text-ink">
                   <ArrowRight className="h-3.5 w-3.5" strokeWidth={3.2} />
                 </span>
                 Ajungi cu +{reserveLeftMinutes} min rezervă ({windowContext.targetArrivalHHMM} la{' '}
@@ -216,14 +221,14 @@ export function VenueRankingCard({
               </>
             ) : (
               <>
-                <IconStop size={18} className="shrink-0 text-[#b8360c]" />
+                <IconStop size={18} className="shrink-0 text-pink-deep" />
                 Nu e destul timp: ați întârzia cu +{Math.abs(reserveLeftMinutes)} min la{' '}
                 {windowContext.toStage}
               </>
             )}
           </p>
         ) : (
-          <p className="font-mono text-[12px] font-semibold text-ink/65 tabular-nums">
+          <p className="font-mono text-[12px] font-semibold text-ink-2 tabular-nums">
             Oprire totală: {legFinishMinutes} min
           </p>
         )}
@@ -242,7 +247,7 @@ export function VenueRankingCard({
             'mt-3 inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] px-4 text-[15px] font-extrabold transition-transform',
             fitsInBudget
               ? 'road-sign sign-green hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer'
-              : 'bg-ink/10 text-ink/45 cursor-not-allowed',
+              : 'border-2 border-ink/20 bg-paper-bg text-ink-3 cursor-not-allowed',
           )}
         >
           <Plus className="h-5 w-5" strokeWidth={3} />

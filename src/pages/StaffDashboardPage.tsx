@@ -10,7 +10,8 @@ import {
 } from '@/data/mockVenues';
 import { patchLiveVenue, resetAllLiveVenues, useLiveVenues } from '@/hooks/useLiveVenues';
 import { computeVenueTiming } from '@/utils/routeCalculator';
-import { FlipNumber, LogoSticker } from '@/components/brand/Brand';
+import { BubbleText, FlipNumber, LogoSticker } from '@/components/brand/Brand';
+import { PaperBurst, PaperTicker } from '@/components/brand/PaperEffects';
 import {
   CATEGORY_ICON,
   IconClock,
@@ -51,14 +52,14 @@ function StepperRow({ id, label, hint, value, min, max, bigSteps = false, onChan
         </span>
       </div>
 
-      <div className="mt-3 flex items-center gap-1.5">
+      <div className="mt-3 flex items-center gap-1">
         {bigSteps ? (
           <button
             type="button"
             id={`${id}-minus-5`}
             disabled={value <= min}
             onClick={() => onChange(clamp(value - 5))}
-            className="inline-flex h-12 min-w-[48px] items-center justify-center rounded-[12px] bg-ink/10 font-mono text-[14px] font-bold hover:bg-ink/15 active:scale-95 disabled:opacity-35 cursor-pointer"
+            className="inline-flex h-11 min-w-[38px] shrink-0 items-center justify-center rounded-[10px] border border-ink/25 bg-paper font-mono text-[13px] font-bold hover:bg-white active:scale-95 disabled:opacity-35 cursor-pointer"
           >
             -5
           </button>
@@ -70,7 +71,7 @@ function StepperRow({ id, label, hint, value, min, max, bigSteps = false, onChan
           aria-label={`Scade ${label}`}
           disabled={value <= min}
           onClick={() => onChange(clamp(value - 1))}
-          className="inline-flex h-12 min-w-[52px] items-center justify-center rounded-[12px] bg-ink text-paper hover:bg-[#2a2a2a] active:scale-95 disabled:opacity-35 cursor-pointer"
+          className="inline-flex h-11 min-w-[44px] shrink-0 items-center justify-center rounded-[10px] bg-ink text-paper hover:bg-asphalt-raised active:scale-95 disabled:opacity-35 cursor-pointer"
         >
           <Minus className="h-5 w-5" strokeWidth={3} />
         </button>
@@ -88,7 +89,7 @@ function StepperRow({ id, label, hint, value, min, max, bigSteps = false, onChan
               onChange(clamp(parsed));
             }
           }}
-          className="h-12 min-w-0 flex-1 rounded-[12px] bg-white px-3 text-center font-mono text-[18px] font-bold text-ink tabular-nums ring-[1.5px] ring-ink/25 focus:outline-none focus-visible:outline-[3px] focus-visible:outline-ultramarine"
+          className="h-11 min-w-[54px] flex-1 rounded-[10px] border-2 border-ink bg-white px-1.5 text-center font-mono text-[17px] font-bold text-ink tabular-nums focus:outline-none focus-visible:outline-[3px] focus-visible:outline-ultramarine"
         />
 
         <button
@@ -97,7 +98,7 @@ function StepperRow({ id, label, hint, value, min, max, bigSteps = false, onChan
           aria-label={`Crește ${label}`}
           disabled={value >= max}
           onClick={() => onChange(clamp(value + 1))}
-          className="inline-flex h-12 min-w-[52px] items-center justify-center rounded-[12px] bg-ink text-paper hover:bg-[#2a2a2a] active:scale-95 disabled:opacity-35 cursor-pointer"
+          className="inline-flex h-11 min-w-[44px] shrink-0 items-center justify-center rounded-[10px] bg-ink text-paper hover:bg-asphalt-raised active:scale-95 disabled:opacity-35 cursor-pointer"
         >
           <Plus className="h-5 w-5" strokeWidth={3} />
         </button>
@@ -108,7 +109,7 @@ function StepperRow({ id, label, hint, value, min, max, bigSteps = false, onChan
             id={`${id}-plus-5`}
             disabled={value >= max}
             onClick={() => onChange(clamp(value + 5))}
-            className="inline-flex h-12 min-w-[48px] items-center justify-center rounded-[12px] bg-ink/10 font-mono text-[14px] font-bold hover:bg-ink/15 active:scale-95 disabled:opacity-35 cursor-pointer"
+            className="inline-flex h-11 min-w-[38px] shrink-0 items-center justify-center rounded-[10px] border border-ink/25 bg-paper font-mono text-[13px] font-bold hover:bg-white active:scale-95 disabled:opacity-35 cursor-pointer"
           >
             +5
           </button>
@@ -147,14 +148,15 @@ function toDraft(v: LiveVenue): DraftFields {
 function SseBadge({ connected, testId }: { connected: boolean; testId?: string }) {
   return (
     <span
+      role="status"
       data-testid={testId}
       className={cn(
-        'inline-flex min-h-[30px] items-center gap-1.5 rounded-full px-2.5 font-mono text-[12px] font-bold',
-        connected ? 'bg-arrow text-ink' : 'bg-signal text-ink',
+        'stamp text-[12px]',
+        connected ? 'stamp-green' : 'bg-pink-soft text-ink border-ink',
       )}
     >
-      <LiveBeacon live={connected} className={connected ? 'bg-ink' : ''} />
-      <span>{connected ? 'SSE LIVE' : 'SYNC...'}</span>
+      <LiveBeacon live={connected} className={connected ? 'bg-ink' : 'bg-pink-deep'} />
+      <span>{connected ? 'LIVE' : 'SYNC...'}</span>
     </span>
   );
 }
@@ -176,6 +178,7 @@ export function StaffDashboardPage() {
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [publishBurst, setPublishBurst] = useState(0);
 
   const selectedVenue = useMemo(
     () => venues.find((v) => v.id === selectedVenueId) ?? null,
@@ -231,6 +234,7 @@ export function StaffDashboardPage() {
     setStatusNotice(null);
     try {
       await patchLiveVenue(selectedVenue.id, { ...draft, isLive: true });
+      setPublishBurst((c) => c + 1);
       setStatusNotice(
         `${selectedVenue.name} este acum LIVE pe hartă! Fiecare modificare se sincronizează automat.`,
       );
@@ -300,7 +304,8 @@ export function StaffDashboardPage() {
     const preview4 = computeVenueTiming(draft, 4);
 
     return (
-      <div className="min-h-dvh pb-16 text-lane">
+      <div className="min-h-dvh overflow-x-clip pb-16 text-ink">
+        <PaperTicker />
         <div className="mx-auto w-full max-w-2xl space-y-5 px-4 pt-5">
           {/* Header */}
           <header className="space-y-4">
@@ -312,43 +317,46 @@ export function StaffDashboardPage() {
                   setSelectedVenueId(null);
                   setStatusNotice(null);
                 }}
-                className="road-sign sign-asphalt inline-flex min-h-[44px] items-center gap-2 px-3.5 text-[13px] font-extrabold cursor-pointer active:scale-95"
+                className="road-sign sign-paper inline-flex min-h-[44px] items-center gap-2 px-3.5 text-[13px] font-extrabold cursor-pointer active:scale-95"
               >
                 <IconUTurn size={18} />
                 <span>Schimbă locația</span>
               </button>
 
-              <div className="flex items-center gap-2">
+              <div className="relative flex items-center gap-2">
                 <SseBadge connected={connected} />
-                <motion.span
-                  key={selectedVenue.isLive ? 'live' : 'off'}
-                  id="staff-venue-status-badge"
-                  initial={motionKit.reduced ? false : { scale: 1.4, rotate: -10, opacity: 0 }}
-                  animate={{ scale: 1, rotate: -3, opacity: 1 }}
-                  transition={motionKit.slap}
-                  className={cn(
-                    'stamp text-[12px]',
-                    selectedVenue.isLive ? 'bg-arrow! text-ink! shadow-[inset_0_0_0_2px_var(--color-ink)]!' : '',
-                  )}
-                >
-                  <LiveBeacon live={selectedVenue.isLive} className={selectedVenue.isLive ? 'bg-ink' : ''} />
-                  {selectedVenue.isLive ? 'LIVE pe hartă' : 'Fără date'}
-                </motion.span>
+                <span className="relative inline-flex">
+                  <PaperBurst trigger={publishBurst} />
+                  <motion.span
+                    key={selectedVenue.isLive ? 'live' : 'off'}
+                    id="staff-venue-status-badge"
+                    initial={motionKit.reduced ? false : { scale: 1.4, rotate: -10, opacity: 0 }}
+                    animate={{ scale: 1, rotate: -3, opacity: 1 }}
+                    transition={motionKit.slap}
+                    className={cn(
+                      'stamp text-[12px]',
+                      selectedVenue.isLive ? 'stamp-green' : '',
+                    )}
+                  >
+                    <LiveBeacon live={selectedVenue.isLive} className={selectedVenue.isLive ? 'bg-ink' : ''} />
+                    {selectedVenue.isLive ? 'LIVE pe hartă' : 'Fără date'}
+                  </motion.span>
+                </span>
               </div>
             </div>
 
             <div className="sticker bg-paper p-4 text-ink">
               <span
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-[6px] px-2 py-1 text-[12px] font-extrabold tracking-[0.06em] uppercase ring-[1.5px] ring-ink',
+                  'inline-flex items-center gap-1.5 rounded-[5px] px-2 py-1 text-[12px] font-extrabold tracking-[0.06em] uppercase ring-[1.5px] ring-ink',
                   brand.chip,
                 )}
               >
                 <CatIcon size={14} />
                 {cat.labelRo}
               </span>
-              <h1 className="mt-2 font-display text-[34px] leading-[1.02] text-ink">{selectedVenue.name}</h1>
-              <p className="mt-1 text-[14px] font-medium text-ink/70">{selectedVenue.tagline}</p>
+              <h1 className="mt-2 font-display text-[34px] leading-[1.04] text-ink">{selectedVenue.name}</h1>
+              <p className="mt-1 text-[14px] font-medium text-ink-2">{selectedVenue.tagline}</p>
             </div>
           </header>
 
@@ -506,8 +514,8 @@ export function StaffDashboardPage() {
           </Panel>
 
           {/* 4. Live preview (1 pers vs 4 pers) */}
-          <section id="staff-live-preview-box" className="road-sign sign-yellow space-y-3 p-4">
-            <p className="flex items-center gap-2 text-[13px] font-extrabold tracking-[0.08em] uppercase">
+          <section id="staff-live-preview-box" className="road-sign sign-pink-soft space-y-3 p-4">
+            <p className="flex items-center gap-2 text-[13px] font-extrabold tracking-[0.08em] text-ink uppercase">
               <IconClock size={16} />
               Timp estimat la locație (fără drumul pe jos)
             </p>
@@ -516,13 +524,13 @@ export function StaffDashboardPage() {
                 { label: '1 persoană', t: preview1 },
                 { label: 'Grup de 4 persoane', t: preview4 },
               ].map(({ label, t }) => (
-                <div key={label} className="rounded-[12px] bg-ink px-3.5 py-3 text-paper">
-                  <p className="text-[12px] font-bold text-ink-2">{label}</p>
-                  <p className="mt-1 font-mono text-[34px] leading-none font-bold text-signal">
+                <div key={label} className="rounded-[12px] border-2 border-ink bg-ink px-3.5 py-3 text-paper">
+                  <p className="text-[12px] font-bold text-paper/75">{label}</p>
+                  <p className="mt-1 font-mono text-[34px] leading-none font-bold text-pink">
                     <FlipNumber value={t.venueStayMinutes} />
                     <span className="ml-1 font-sans text-[15px] font-extrabold text-paper">min</span>
                   </p>
-                  <p className="mt-1.5 font-mono text-[12px] font-semibold text-ink-2 tabular-nums">
+                  <p className="mt-1.5 font-mono text-[12px] font-semibold text-paper/80 tabular-nums">
                     Coadă {t.queueWaitMinutes}m + Comandă/Intrare {t.groupServiceMinutes}m
                     {t.dwellMinutes > 0 ? ` + Stat ${t.dwellMinutes}m` : ''}
                   </p>
@@ -546,7 +554,7 @@ export function StaffDashboardPage() {
               </button>
             ) : (
               <>
-                <div className="inline-flex min-h-[54px] flex-1 items-center justify-center gap-2 rounded-[12px] bg-arrow-soft px-4 text-[14px] font-extrabold text-ink">
+                <div className="inline-flex min-h-[54px] flex-1 items-center justify-center gap-2 rounded-[12px] border-2 border-ink bg-arrow-soft px-4 text-[14px] font-extrabold text-ink">
                   <LiveBeacon live className="bg-arrow-deep" />
                   <span>LIVE: modificările ajung instant la clienți</span>
                 </div>
@@ -570,7 +578,8 @@ export function StaffDashboardPage() {
 
   // --- SCREEN A: Venue Picker Grid ---
   return (
-    <div className="min-h-dvh pb-16 text-lane">
+    <div className="min-h-dvh overflow-x-clip pb-16 text-ink">
+      <PaperTicker />
       <div className="mx-auto w-full max-w-5xl space-y-7 px-4 pt-6">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -578,13 +587,13 @@ export function StaffDashboardPage() {
               <LogoSticker width={150} />
               <SseBadge connected={connected} testId="staff-sse-indicator" />
             </div>
-            <h1 className="mt-4 font-display text-[40px] leading-[1] text-pink sm:text-[48px]">
-              Panou locații &amp; coadă live
-            </h1>
-            <p className="mt-2 max-w-[56ch] text-[15px] leading-relaxed text-ink-2">
+            <BubbleText as="h1" className="mt-4 text-[38px] leading-[1.04] sm:text-[46px]">
+              Panou locații & coadă live
+            </BubbleText>
+            <p className="mt-2 max-w-[56ch] text-[15px] leading-relaxed font-medium text-ink-2">
               Alege locația ta din festival ca să publici timpii și coada în timp real pe
               telefoanele fanilor ·{' '}
-              <span className="font-mono font-bold text-lane">
+              <span className="font-mono font-bold text-ultramarine">
                 <FlipNumber value={liveCount} />/{venues.length}
               </span>{' '}
               locații LIVE.
@@ -639,11 +648,11 @@ export function StaffDashboardPage() {
                         )}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-[17px] leading-snug font-extrabold">{venue.name}</h3>
+                          <h3 className="text-[17px] leading-snug font-extrabold text-ink">{venue.name}</h3>
                           <span
                             className={cn(
-                              'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 font-mono text-[11px] font-bold tabular-nums',
-                              venue.isLive ? 'bg-arrow text-ink' : 'bg-ink/10 text-ink/60',
+                              'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-ink/25 px-2 py-1 font-mono text-[11px] font-bold tabular-nums',
+                              venue.isLive ? 'border-ink bg-arrow text-ink' : 'bg-paper text-ink-2',
                             )}
                           >
                             <LiveBeacon live={venue.isLive} className={venue.isLive ? 'bg-ink' : ''} />
@@ -651,17 +660,19 @@ export function StaffDashboardPage() {
                           </span>
                         </div>
 
-                        <p className="mt-1.5 text-[13px] font-medium text-ink/70">{venue.tagline}</p>
+                        <p className="mt-1.5 text-[13px] font-medium text-ink-2">{venue.tagline}</p>
 
-                        <div className="mt-3 flex flex-wrap items-center gap-1.5 font-mono text-[12px] font-bold text-ink/75 tabular-nums">
-                          <span className="rounded-[6px] bg-ink/8 px-2 py-0.5">
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5 font-mono text-[12px] font-bold text-ink-2 tabular-nums">
+                          <span className="rounded-[6px] border border-ink/15 bg-paper-bg px-2 py-0.5 text-ink">
                             {venue.serviceMode === 'PARALLEL_STATIONS'
                               ? `S=${venue.activeStations} stații`
                               : `C=${venue.batchCapacity} loc/tură`}
                           </span>
-                          <span className="rounded-[6px] bg-ink/8 px-2 py-0.5">{venue.serviceMinutes}m serv</span>
+                          <span className="rounded-[6px] border border-ink/15 bg-paper-bg px-2 py-0.5 text-ink">
+                            {venue.serviceMinutes}m serv
+                          </span>
                           {venue.virtualQueue > 0 ? (
-                            <span className="rounded-[6px] bg-ultramarine px-2 py-0.5 text-white">
+                            <span className="rounded-[6px] border border-ink bg-ultramarine px-2 py-0.5 text-paper">
                               +{venue.virtualQueue} din app
                             </span>
                           ) : null}

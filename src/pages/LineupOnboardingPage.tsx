@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, X } from 'lucide-react';
 import {
@@ -17,6 +17,7 @@ import type { ActiveWindowContext } from '@/utils/routeCalculator';
 import { ArtistCard } from '@/components/ArtistCard';
 import { MyScheduleView } from '@/components/MyScheduleView';
 import {
+  BrandLogo,
   BubbleText,
   FlipNumber,
   LaneDivider,
@@ -24,8 +25,8 @@ import {
   RoadProgress,
   RoadWipe,
 } from '@/components/brand/Brand';
+import { PaperTicker, ScrollRoadArrow } from '@/components/brand/PaperEffects';
 import { IconClock, IconUsers } from '@/components/brand/RoadIcons';
-import { BrandLogo } from '@/components/brand/Brand';
 import { STAGE_BRAND } from '@/design/brand';
 import { useBrandMotion } from '@/design/motion';
 import { cn } from '@/lib/cn';
@@ -81,11 +82,11 @@ function MapLoading() {
       >
         <BrandLogo width={200} />
       </motion.div>
-      <div className="asphalt-band relative h-4 w-44 overflow-hidden rounded-full ring-[3px] ring-paper">
-        <div className="lane-line anim-lane-scroll-x absolute top-1/2 right-2 left-2 -translate-y-1/2" />
+      <div className="asphalt-band relative h-4 w-44 overflow-hidden rounded-full border-2 border-ink shadow-[0_0_0_3px_var(--color-paper)]">
+        <div className="lane-line-light anim-lane-scroll-x absolute top-1/2 right-2 left-2 -translate-y-1/2" />
       </div>
       <p className="font-mono text-[13px] font-bold tracking-[0.08em] text-ink-2 uppercase">
-        Se asfaltează harta…
+        Despăturim harta 3D…
       </p>
     </div>
   );
@@ -93,6 +94,7 @@ function MapLoading() {
 
 export function LineupOnboardingPage() {
   const motionKit = useBrandMotion();
+  const lineupRoadRef = useRef<HTMLElement | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>(loadInitialSelectedIds);
   const [groupSize, setGroupSize] = useState<number>(() =>
     loadNumberPref(GROUP_SIZE_STORAGE_KEY, 2, 1, 8),
@@ -231,20 +233,23 @@ export function LineupOnboardingPage() {
   const hasPicks = selectedArtists.length > 0;
 
   return (
-    <div className="min-h-dvh overflow-x-clip text-lane">
+    <div className="min-h-dvh overflow-x-clip text-ink">
       <RoadWipe trigger={step} />
 
-      {/* Desktop road edges framing the phone-width column */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-y-0 left-[max(2rem,calc(50%-28rem))] hidden w-14 lg:block">
-        <div className="road-spine absolute inset-0 opacity-70" />
+      {/* Top printed festival paper wristband strip */}
+      <PaperTicker />
+
+      {/* Desktop halftone road margins framing the phone-width zine sheet */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-y-0 left-[max(2rem,calc(50%-28rem))] hidden w-12 lg:block">
+        <div className="road-spine absolute inset-0 opacity-85" />
       </div>
-      <div aria-hidden="true" className="pointer-events-none fixed inset-y-0 right-[max(2rem,calc(50%-28rem))] hidden w-14 lg:block">
-        <div className="road-spine absolute inset-0 opacity-70" />
+      <div aria-hidden="true" className="pointer-events-none fixed inset-y-0 right-[max(2rem,calc(50%-28rem))] hidden w-12 lg:block">
+        <div className="road-spine absolute inset-0 opacity-85" />
       </div>
 
       <main className="relative mx-auto w-full max-w-md min-h-dvh overflow-x-clip px-4 md:max-w-lg">
         {/* Persistent brand header */}
-        <header className="pt-[max(1rem,env(safe-area-inset-top))] pb-3">
+        <header className="pt-[max(0.85rem,env(safe-area-inset-top))] pb-3">
           <div className="flex items-center justify-between gap-2 sm:gap-3">
             <LogoSticker width={140} className="h-auto w-[114px] sm:w-[140px]" />
 
@@ -254,14 +259,14 @@ export function LineupOnboardingPage() {
               onClick={() => setSettingsOpen(true)}
               aria-haspopup="dialog"
               aria-expanded={settingsOpen}
-              className="sticker inline-flex min-h-[44px] shrink-0 items-center gap-1 bg-paper px-2.5 text-[12px] font-bold whitespace-nowrap text-ink transition-transform active:scale-95 cursor-pointer sm:gap-1.5 sm:px-3 sm:text-[13px] sm:rotate-[2deg] sm:hover:-rotate-1"
+              className="sticker inline-flex min-h-[44px] shrink-0 items-center gap-1 bg-paper px-2.5 text-[12px] font-bold whitespace-nowrap text-ink transition-transform active:scale-95 cursor-pointer sm:gap-1.5 sm:px-3 sm:text-[13px] sm:rotate-[1.5deg] sm:hover:-rotate-1"
             >
-              <IconUsers size={15} />
+              <IconUsers size={15} className="text-ultramarine" />
               <span id="selected-group-size-readout" className="font-mono tabular-nums">
                 {groupSize === 1 ? '1 (eu)' : `${groupSize} pers.`}
               </span>
-              <span aria-hidden="true" className="text-ink/40">·</span>
-              <IconClock size={15} />
+              <span aria-hidden="true" className="text-ink-3">·</span>
+              <IconClock size={15} className="text-pink-deep" />
               <span id="selected-buffer-readout" className="font-mono tabular-nums">
                 {concertBufferMinutes} min
               </span>
@@ -311,28 +316,28 @@ export function LineupOnboardingPage() {
               className="pb-36"
             >
               {/* Headline */}
-              <section className="pt-3 pb-5">
+              <section className="pt-3 pb-4">
                 <BubbleText
                   as="h1"
                   animate
-                  delay={0.15}
-                  stagger={0.025}
-                  className="text-[40px] leading-[1.02] sm:text-[46px]"
+                  delay={0.12}
+                  stagger={0.024}
+                  className="text-[40px] leading-[1.04] sm:text-[46px]"
                 >
                   La ce artiști vrei să ajungi azi?
                 </BubbleText>
-                <p className="mt-3 max-w-[34ch] text-[16px] leading-relaxed text-ink-2">
-                  Lipește-ți favoriții pe drum (16:00 – 03:00). Concertele rămân
+                <p className="mt-3 max-w-[36ch] text-[16px] leading-relaxed font-medium text-ink-2">
+                  Ștampilează-ți biletele pe drum (16:00 – 03:00). Concertele rămân
                   intacte, iar noi găsim pauzele fără coadă dintre ele.
                 </p>
               </section>
 
-              {/* Stage filter road signs */}
-              <div className="asphalt-band sticky top-0 z-20 -mx-4 px-4 py-3 shadow-[0_10px_18px_-12px_rgb(0_0_0/0.9)]">
+              {/* Stage filter tabs styled as printed paper road dividers */}
+              <div className="sticky top-0 z-20 -mx-4 border-y-2 border-ink/15 bg-paper-bg/95 px-4 py-2.5 backdrop-blur-[2px]">
                 <div
                   role="tablist"
                   aria-label="Filtrează după scenă"
-                  className="no-scrollbar -my-2 flex items-center gap-2.5 overflow-x-auto py-2 pl-1"
+                  className="no-scrollbar -my-1.5 flex items-center gap-2 overflow-x-auto py-1.5 pl-0.5"
                 >
                   {STAGE_FILTERS.map((stage) => {
                     const isActive = activeStage === stage;
@@ -341,7 +346,7 @@ export function LineupOnboardingPage() {
                         ? selectedArtists.length
                         : selectedArtists.filter((a) => a.stage === stage).length;
                     const signTone =
-                      stage === 'Toate scenele' ? 'paper' : STAGE_BRAND[stage].tone;
+                      stage === 'Toate scenele' ? 'ink' : STAGE_BRAND[stage].tone;
 
                     return (
                       <button
@@ -353,7 +358,9 @@ export function LineupOnboardingPage() {
                         onClick={() => setActiveStage(stage)}
                         className={cn(
                           'road-sign inline-flex min-h-[44px] shrink-0 items-center gap-2 px-3.5 text-[13px] font-extrabold tracking-[0.04em] uppercase transition-transform cursor-pointer active:scale-95',
-                          isActive ? `sign-${signTone} -translate-y-0.5` : 'sign-asphalt opacity-90 hover:opacity-100',
+                          isActive
+                            ? `sign-${signTone} -translate-y-0.5`
+                            : 'sign-paper hover:bg-white',
                         )}
                       >
                         <span>{stage === 'Toate scenele' ? 'Toate' : stage}</span>
@@ -361,7 +368,11 @@ export function LineupOnboardingPage() {
                           <span
                             className={cn(
                               'inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 font-mono text-[11px] font-bold tabular-nums',
-                              isActive ? 'bg-ink text-paper' : 'bg-pink text-ink',
+                              isActive
+                                ? signTone === 'blue' || signTone === 'ink'
+                                  ? 'bg-paper text-ink'
+                                  : 'bg-ink text-paper'
+                                : 'bg-pink text-ink ring-[1.5px] ring-ink',
                             )}
                           >
                             {selectedOnStage}
@@ -373,17 +384,23 @@ export function LineupOnboardingPage() {
                 </div>
               </div>
 
-              {/* Lineup road */}
-              <section aria-label="Program concerte 16:00 – 03:00" className="relative mt-5">
+              {/* Lineup road with scroll-driven green arrow */}
+              <section
+                ref={lineupRoadRef}
+                aria-label="Program concerte 16:00 – 03:00"
+                className="relative mt-5"
+              >
                 <div
                   aria-hidden="true"
-                  className="road-spine absolute top-0 bottom-0 left-[6px] w-7 rounded-[4px]"
-                />
+                  className="road-spine absolute top-0 bottom-0 left-[6px] w-7 rounded-[5px]"
+                >
+                  <ScrollRoadArrow containerRef={lineupRoadRef} />
+                </div>
                 <div className="space-y-6 pl-[58px]">
                   {groupedByHour.map((group) => (
-                    <div key={group.hourKey} className="space-y-3.5">
+                    <div key={group.hourKey} className="space-y-5">
                       <LaneDivider label={group.label} />
-                      <div className="space-y-3.5">
+                      <div className="space-y-5">
                         {group.sets.map((artist) => (
                           <ArtistCard
                             key={artist.id}
@@ -399,20 +416,20 @@ export function LineupOnboardingPage() {
                 </div>
               </section>
 
-              {/* Bottom dock */}
+              {/* Bottom pinned cardstock dock */}
               <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30">
                 <div className="mx-auto w-full max-w-md px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] md:max-w-lg">
-                  <div className="asphalt-band pointer-events-auto sticker flex items-center justify-between gap-3 p-2.5 pl-4">
+                  <div className="pointer-events-auto sticker flex items-center justify-between gap-3 bg-paper p-2.5 pl-4 text-ink">
                     <div className="min-w-0">
                       <p
                         id="selected-artists-count"
-                        className="text-[15px] leading-tight font-extrabold text-lane"
+                        className="text-[15px] leading-tight font-extrabold text-ink"
                       >
                         {selectedArtists.length === 0 ? (
                           '0 artiști aleși'
                         ) : (
                           <>
-                            <FlipNumber value={selectedArtists.length} className="text-pink" />{' '}
+                            <FlipNumber value={selectedArtists.length} className="text-ultramarine" />{' '}
                             {formatArtistCountRo(selectedArtists.length).replace(/^\d+\s*/, '')}
                           </>
                         )}
@@ -435,7 +452,7 @@ export function LineupOnboardingPage() {
                         'road-sign inline-flex min-h-[50px] shrink-0 items-center justify-center gap-2 px-4 text-[14px] font-extrabold transition-transform',
                         hasPicks
                           ? 'sign-green hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer'
-                          : 'sign-asphalt cursor-not-allowed opacity-60',
+                          : 'sign-paper cursor-not-allowed opacity-55',
                       )}
                     >
                       <span>Vezi programul meu</span>
@@ -449,7 +466,7 @@ export function LineupOnboardingPage() {
         </>
       </main>
 
-      {/* Trip settings bottom sheet */}
+      {/* Folded festival pocket-guide bottom sheet */}
       <AnimatePresence>
         {settingsOpen ? (
           <motion.div
@@ -463,19 +480,22 @@ export function LineupOnboardingPage() {
             <button
               type="button"
               aria-label="Închide setările"
-              className="absolute inset-0 touch-none bg-black/65 cursor-default"
+              className="absolute inset-0 touch-none bg-ink/45 backdrop-blur-[1px] cursor-default"
               onClick={() => setSettingsOpen(false)}
             />
             <motion.div
               role="dialog"
               aria-modal="true"
               aria-labelledby="trip-settings-title"
-              className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[24px] bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink shadow-[0_-3px_0_0_var(--color-paper),0_-14px_32px_rgb(0_0_0/0.65)] md:mb-6 md:rounded-[18px] md:shadow-[0_0_0_3px_var(--color-paper),0_14px_30px_rgb(0_0_0/0.65)]"
+              className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[24px] bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink ring-2 ring-ink shadow-[0_-4px_0_0_var(--color-paper),0_-14px_30px_rgb(20_20_20/0.26)] md:mb-6 md:rounded-[18px]"
               initial={motionKit.reduced ? { opacity: 0 } : { y: '100%' }}
               animate={motionKit.reduced ? { opacity: 1 } : { y: 0 }}
               exit={motionKit.reduced ? { opacity: 0 } : { y: '100%' }}
               transition={motionKit.glide}
             >
+              {/* Pocket-guide fold tab */}
+              <div aria-hidden="true" className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-ink/20" />
+
               <div className="flex items-start justify-between gap-3">
                 <h2 id="trip-settings-title" className="font-display text-[28px] leading-none text-ink">
                   Setările drumului
@@ -484,15 +504,15 @@ export function LineupOnboardingPage() {
                   type="button"
                   onClick={() => setSettingsOpen(false)}
                   aria-label="Închide"
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-ink text-paper cursor-pointer active:scale-95"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-full border-2 border-ink bg-paper-bg text-ink hover:bg-pink cursor-pointer active:scale-95"
                 >
                   <X className="h-5 w-5" strokeWidth={3} />
                 </button>
               </div>
 
               <div className="mt-5">
-                <p className="flex items-center gap-2 text-[15px] font-extrabold">
-                  <IconUsers size={18} />
+                <p className="flex items-center gap-2 text-[15px] font-extrabold text-ink">
+                  <IconUsers size={18} className="text-ultramarine" />
                   Câți sunteți în grup?
                 </p>
                 <div className="mt-2.5 grid grid-cols-4 gap-2">
@@ -506,10 +526,10 @@ export function LineupOnboardingPage() {
                         aria-pressed={active}
                         onClick={() => setGroupSize(size)}
                         className={cn(
-                          'min-h-[48px] rounded-[12px] font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
+                          'min-h-[48px] rounded-[12px] border-2 font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
                           active
-                            ? 'bg-pink text-ink ring-[3px] ring-ink'
-                            : 'bg-paper-dim text-ink hover:bg-white ring-[1.5px] ring-ink/25',
+                            ? 'border-ink bg-pink text-ink shadow-[0_0_0_2px_var(--color-ultramarine)]'
+                            : 'border-ink/25 bg-paper-bg text-ink hover:border-ink hover:bg-white',
                         )}
                       >
                         {size === 1 ? '1 (eu)' : size}
@@ -520,8 +540,8 @@ export function LineupOnboardingPage() {
               </div>
 
               <div className="mt-5">
-                <p className="flex items-center gap-2 text-[15px] font-extrabold">
-                  <IconClock size={18} />
+                <p className="flex items-center gap-2 text-[15px] font-extrabold text-ink">
+                  <IconClock size={18} className="text-pink-deep" />
                   Cu cât timp înainte vrei să fii la scenă?
                 </p>
                 <div className="mt-2.5 grid grid-cols-5 gap-2">
@@ -535,10 +555,10 @@ export function LineupOnboardingPage() {
                         aria-pressed={active}
                         onClick={() => setConcertBufferMinutes(buf)}
                         className={cn(
-                          'min-h-[48px] rounded-[12px] font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
+                          'min-h-[48px] rounded-[12px] border-2 font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
                           active
-                            ? 'bg-arrow text-ink ring-[3px] ring-ink'
-                            : 'bg-paper-dim text-ink hover:bg-white ring-[1.5px] ring-ink/25',
+                            ? 'border-ink bg-arrow text-ink shadow-[0_0_0_2px_var(--color-ink)]'
+                            : 'border-ink/25 bg-paper-bg text-ink hover:border-ink hover:bg-white',
                         )}
                       >
                         {buf}m

@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { motion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import type { ArtistSet } from '@/data/mockLineup';
@@ -8,6 +9,7 @@ import {
 } from '@/lib/schedule';
 import { StageChip } from '@/components/ArtistCard';
 import { BubbleText, FlipNumber } from '@/components/brand/Brand';
+import { ScrollRoadArrow } from '@/components/brand/PaperEffects';
 import {
   IconArrowRoute,
   IconClock,
@@ -41,7 +43,10 @@ function Connector({ tone }: { tone: 'pink' | 'green' | 'blue' }) {
       />
       <span
         aria-hidden="true"
-        className={cn('absolute top-[22px] -left-[38px] h-4 w-4 rounded-full ring-[3px] ring-asphalt', color)}
+        className={cn(
+          'absolute top-[22px] -left-[38px] h-4 w-4 rounded-full border-2 border-ink ring-[3px] ring-paper-bg',
+          color,
+        )}
       />
     </>
   );
@@ -57,6 +62,7 @@ export function MyScheduleView({
   onFillFreeWindow,
 }: MyScheduleViewProps) {
   const motionKit = useBrandMotion();
+  const scheduleRoadRef = useRef<HTMLDivElement | null>(null);
   const { entries, freeWindows, usableWindows, overlappingIds } =
     buildScheduleTimeline(selectedArtists, concertBufferMinutes);
 
@@ -81,7 +87,7 @@ export function MyScheduleView({
             type="button"
             id="back-to-lineup-btn"
             onClick={onBack}
-            className="road-sign sign-asphalt inline-flex min-h-[44px] items-center gap-2 px-3.5 text-[13px] font-extrabold cursor-pointer active:scale-95"
+            className="road-sign sign-paper inline-flex min-h-[44px] items-center gap-2 px-3.5 text-[13px] font-extrabold cursor-pointer active:scale-95"
           >
             <IconUTurn size={18} />
             <span>Modifică artiștii</span>
@@ -89,19 +95,19 @@ export function MyScheduleView({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="inline-flex min-h-[44px] items-center rounded-full bg-asphalt-raised px-3 font-mono text-[12px] font-semibold text-lane tabular-nums ring-[1.5px] ring-lane/25 transition-transform active:scale-95 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center rounded-full border-2 border-ink bg-paper px-3 font-mono text-[12px] font-bold text-ink tabular-nums shadow-[0_2px_6px_rgb(20_20_20/0.12)] transition-transform hover:bg-pink-soft active:scale-95 cursor-pointer"
           >
             {groupSize} pers. · -{concertBufferMinutes}m
           </button>
         </div>
 
-        <BubbleText as="h1" animate delay={0.1} stagger={0.03} className="mt-5 text-[44px] leading-[1]">
+        <BubbleText as="h1" animate delay={0.08} stagger={0.03} className="mt-5 text-[44px] leading-[1.02]">
           Drumul tău
         </BubbleText>
-        <p className="mt-3 max-w-[36ch] text-[16px] leading-relaxed text-ink-2">
+        <p className="mt-3 max-w-[36ch] text-[16px] leading-relaxed font-medium text-ink-2">
           Concertele sunt protejate. Calculăm bugetul fiecărei pauze cu{' '}
-          <strong className="text-lane">{concertBufferMinutes} min</strong> rezervă, pentru{' '}
-          <strong className="text-lane">
+          <strong className="text-ink">{concertBufferMinutes} min</strong> rezervă, pentru{' '}
+          <strong className="text-ink">
             {groupSize === 1 ? '1 persoană' : `${groupSize} persoane`}
           </strong>
           .
@@ -110,10 +116,10 @@ export function MyScheduleView({
         {/* Distance signs */}
         <div className="mt-5 grid grid-cols-2 gap-3">
           <div className="road-sign sign-paper px-4 py-3.5">
-            <p className="text-[12px] font-extrabold tracking-[0.08em] uppercase text-ink/70">
+            <p className="text-[12px] font-extrabold tracking-[0.08em] text-ink-2 uppercase">
               Must-see
             </p>
-            <p className="mt-1 font-mono text-[22px] leading-none font-bold">
+            <p className="mt-1 font-mono text-[22px] leading-none font-bold text-ink">
               <FlipNumber value={selectedArtists.length} />
               <span className="ml-1.5 font-sans text-[14px] font-bold">
                 {formatArtistCountRo(selectedArtists.length).replace(/^\d+\s*/, '')}
@@ -121,10 +127,10 @@ export function MyScheduleView({
             </p>
           </div>
           <div className="road-sign sign-green px-4 py-3.5">
-            <p className="text-[12px] font-extrabold tracking-[0.08em] uppercase text-ink/75">
+            <p className="text-[12px] font-extrabold tracking-[0.08em] text-ink/80 uppercase">
               Ferestre utile
             </p>
-            <p className="mt-1 font-mono text-[22px] leading-none font-bold">
+            <p className="mt-1 font-mono text-[22px] leading-none font-bold text-ink">
               {usableWindows.length === 0 ? (
                 <span className="font-sans text-[16px]">0 pauze lungi</span>
               ) : (
@@ -141,17 +147,17 @@ export function MyScheduleView({
           type="button"
           id="explore-3d-map-now-btn"
           onClick={onExploreMapNow}
-          className="road-sign sign-blue mt-3 inline-flex min-h-[52px] w-full items-center justify-between gap-2 px-4 text-[15px] font-extrabold transition-transform hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
+          className="road-sign sign-blue halftone-overlay mt-3 inline-flex min-h-[52px] w-full items-center justify-between gap-2 overflow-hidden px-4 text-[15px] font-extrabold transition-transform hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
         >
-          <span className="inline-flex items-center gap-2.5">
+          <span className="relative z-10 inline-flex items-center gap-2.5">
             <IconPin size={20} />
             <span>Explorează harta 3D acum</span>
           </span>
-          <ArrowRight className="h-5 w-5" strokeWidth={3} />
+          <ArrowRight className="relative z-10 h-5 w-5" strokeWidth={3} />
         </button>
 
         {overlappingIds.size > 0 ? (
-          <div className="sticker mt-4 overflow-hidden bg-signal text-ink">
+          <div className="sticker mt-4 overflow-hidden bg-pink-soft text-ink">
             <span aria-hidden="true" className="caution-tape block h-2.5" />
             <p className="px-4 py-3 text-[14px] leading-relaxed font-semibold">
               Ai artiști care se suprapun ca orar. Îi păstrăm pe toți în program, dar
@@ -162,24 +168,26 @@ export function MyScheduleView({
       </section>
 
       {/* Timeline road */}
-      <section className="mt-3" aria-labelledby="timeline-title">
+      <section className="mt-4" aria-labelledby="timeline-title">
         <div className="mb-4 flex items-center justify-between">
           <h2
             id="timeline-title"
-            className="text-[13px] font-extrabold tracking-[0.1em] text-lane uppercase"
+            className="text-[14px] font-extrabold tracking-[0.06em] text-ink uppercase"
           >
             Cronologie &amp; pauze detectate
           </h2>
-          <span className="font-mono text-[12px] font-semibold text-ink-2 tabular-nums">
+          <span className="font-mono text-[12px] font-bold text-ink-2 tabular-nums">
             {freeWindows.length} {freeWindows.length === 1 ? 'interval' : 'intervale'}
           </span>
         </div>
 
-        <div className="relative">
+        <div ref={scheduleRoadRef} className="relative">
           <div
             aria-hidden="true"
-            className="road-spine absolute top-0 bottom-0 left-[6px] w-7 rounded-[4px]"
-          />
+            className="road-spine absolute top-0 bottom-0 left-[6px] w-7 rounded-[5px]"
+          >
+            <ScrollRoadArrow containerRef={scheduleRoadRef} />
+          </div>
           <ol className="space-y-5 pl-[58px]">
             {entries.map((entry, idx) => {
               if (entry.kind === 'concert') {
@@ -194,7 +202,7 @@ export function MyScheduleView({
                     <Connector tone="pink" />
                     <div
                       data-testid={`timeline-concert-${set.id}`}
-                      className="sticker crackle overflow-hidden bg-pink px-4 py-3.5 text-ink"
+                      className="ticket-stub crackle relative overflow-hidden bg-pink px-4 py-3.5 text-ink"
                       style={{ rotate: `${tiltFor(set.id, 1)}deg` }}
                     >
                       {hasConflict ? (
@@ -208,7 +216,7 @@ export function MyScheduleView({
                             </span>
                             <StageChip stage={set.stage} />
                             {set.isHeadliner ? (
-                              <span className="inline-flex items-center rounded-[6px] bg-ink px-1.5 py-[3px] text-[11px] leading-none font-extrabold tracking-[0.06em] text-paper uppercase">
+                              <span className="inline-flex items-center rounded-[5px] border-[1.5px] border-ink bg-paper px-1.5 py-[3px] font-mono text-[10px] leading-none font-bold tracking-[0.06em] text-ink uppercase">
                                 Headliner
                               </span>
                             ) : null}
@@ -216,9 +224,9 @@ export function MyScheduleView({
                           <h3 className="mt-1.5 text-[18px] leading-tight font-extrabold">
                             {set.artistName}
                           </h3>
-                          <p className="text-[13px] font-medium text-ink/70">{set.genre}</p>
+                          <p className="text-[13px] font-medium text-ink/80">{set.genre}</p>
                           {hasConflict ? (
-                            <p className="mt-2 inline-flex items-center rounded-[6px] bg-signal px-2 py-1 text-[12px] font-bold ring-[1.5px] ring-ink">
+                            <p className="mt-2 inline-flex items-center rounded-[6px] border-[1.5px] border-ink bg-paper px-2 py-0.5 font-mono text-[11px] font-bold text-pink-deep">
                               Suprapunere de program
                             </p>
                           ) : null}
@@ -240,32 +248,32 @@ export function MyScheduleView({
                   <motion.li
                     key={`window-${win.id}`}
                     className="relative"
-                    initial={motionKit.reduced ? { opacity: 0 } : { opacity: 0, rotate: -14 }}
+                    initial={motionKit.reduced ? { opacity: 0 } : { opacity: 0, rotate: -10 }}
                     whileInView={motionKit.reduced ? { opacity: 1 } : { opacity: 1, rotate: 0 }}
-                    viewport={{ once: true, amount: 0.6 }}
+                    viewport={{ once: true, amount: 0.5 }}
                     transition={motionKit.swing}
                     style={{ transformOrigin: '24px 0px' }}
                   >
                     <Connector tone="blue" />
                     <div
                       data-testid={`promenade-gap-${win.id}`}
-                      className="road-sign sign-blue anim-wave-bob space-y-2 p-4"
+                      className="road-sign sign-blue halftone-overlay anim-wave-bob relative overflow-hidden space-y-2 p-4"
                     >
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="relative z-10 flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-2 text-[13px] font-extrabold tracking-[0.08em] uppercase">
                           <IconWave size={18} />
                           Plimbare pe faleză
                         </span>
-                        <span className="font-mono text-[12px] font-semibold text-white/85 tabular-nums">
+                        <span className="font-mono text-[12px] font-semibold text-paper/90 tabular-nums">
                           {win.startHHMM} – {win.endHHMM} ({win.rawGapMinutes}m)
                         </span>
                       </div>
-                      <p className="text-[14px] leading-relaxed text-white">
+                      <p className="relative z-10 text-[14px] leading-relaxed text-paper">
                         Timp scurt între concerte, nu merită să stați la coadă. Plimbați-vă
                         pe faleză spre <strong>{win.toStage}</strong> ca să ajungeți cu{' '}
                         <strong>{win.bufferMinutes} min</strong> înainte.
                       </p>
-                      <p className="font-mono text-[12px] text-white/80 tabular-nums">
+                      <p className="relative z-10 font-mono text-[12px] text-paper/85 tabular-nums">
                         Buget până la {win.targetArrivalHHMM}:{' '}
                         {Math.max(0, win.usableBudgetMinutes)}m · Drum direct {win.fromStage} →{' '}
                         {win.toStage}: {win.directStageWalkMinutes}m
@@ -279,15 +287,15 @@ export function MyScheduleView({
                 <motion.li
                   key={`window-${win.id}`}
                   className="relative pt-3"
-                  initial={motionKit.reduced ? { opacity: 0 } : { opacity: 0, rotate: -16 }}
+                  initial={motionKit.reduced ? { opacity: 0 } : { opacity: 0, rotate: -12 }}
                   whileInView={motionKit.reduced ? { opacity: 1 } : { opacity: 1, rotate: 0 }}
-                  viewport={{ once: true, amount: 0.5 }}
+                  viewport={{ once: true, amount: 0.45 }}
                   transition={motionKit.swing}
                   style={{ transformOrigin: '50% 0px' }}
                 >
-                  {/* sign posts */}
-                  <span aria-hidden="true" className="absolute top-0 left-[22%] h-4 w-[5px] rounded-sm bg-ink-2" />
-                  <span aria-hidden="true" className="absolute top-0 right-[22%] h-4 w-[5px] rounded-sm bg-ink-2" />
+                  {/* Printed ink sign posts */}
+                  <span aria-hidden="true" className="absolute top-0 left-[22%] h-4 w-[5px] rounded-sm bg-ink" />
+                  <span aria-hidden="true" className="absolute top-0 right-[22%] h-4 w-[5px] rounded-sm bg-ink" />
                   <Connector tone="green" />
                   <div
                     data-testid={`free-window-${win.id}`}
@@ -311,13 +319,13 @@ export function MyScheduleView({
                           {win.startHHMM} – {win.targetArrivalHHMM} · {win.fromStage} → {win.toStage}
                         </p>
                       </div>
-                      <span className="inline-flex items-center gap-1 font-mono text-[12px] font-semibold text-ink/75 tabular-nums">
+                      <span className="inline-flex items-center gap-1 font-mono text-[12px] font-bold text-ink/80 tabular-nums">
                         <IconWalk size={15} />
                         {win.directStageWalkMinutes}m
                       </span>
                     </div>
 
-                    <p className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink/80">
+                    <p className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink/85">
                       <IconClock size={14} />
                       Pauză {win.rawGapMinutes} min − {win.bufferMinutes} min buffer înainte de{' '}
                       {win.toArtist}
@@ -327,7 +335,7 @@ export function MyScheduleView({
                       type="button"
                       id={`fill-gap-btn-${win.id}`}
                       onClick={() => onFillFreeWindow(win)}
-                      className="mt-3.5 inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink px-4 text-[15px] font-extrabold text-arrow transition-transform hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
+                      className="mt-3.5 inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[10px] border-2 border-ink bg-ink px-4 text-[15px] font-extrabold text-arrow transition-transform hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
                     >
                       <span>Umple pauza fără să ratezi concertul</span>
                       <ArrowRight className="h-5 w-5 shrink-0" strokeWidth={3} />
@@ -344,7 +352,7 @@ export function MyScheduleView({
             <p className="text-[16px] font-extrabold">
               Alege cel puțin 2 concerte ca să găsim pauzele dintre ele
             </p>
-            <p className="mt-1.5 text-[14px] leading-relaxed text-ink/70">
+            <p className="mt-1.5 text-[14px] leading-relaxed text-ink-2">
               Mai adaugă un artist din lineup (de exemplu NOVA K &amp; BASSLINE și TRAVIS
               WAVE) ca SetRoute să calculeze bugetul liber și drumul până la scenă.
             </p>

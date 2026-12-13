@@ -1052,7 +1052,7 @@ export function FestivalMap3DView({
               {windowContext ? ` → ${windowContext.toStage}` : ''}
             </p>
             <p className="truncate font-mono text-[11px] font-semibold text-ink/70">
-              {chainedStops.map((s, i) => `${i + 1}.${s.name}`).join(' → ')}
+              {chainedStops.map((s, i) => `${i + 1}. ${s.name}`).join(' → ')}
             </p>
           </>
         ) : liveCount === 0 ? (
