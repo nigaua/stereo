@@ -29,7 +29,10 @@ import type {
   StandbyRequest,
   VerifiedCheckIn,
 } from './types.js';
-import { verifySlotFeasibility } from '../solver/feasibility.js';
+import {
+  resolveCrewFlowWindow,
+  verifySlotFeasibility,
+} from '../solver/feasibility.js';
 import {
   AMBIENT_AUTO_RESPONSE_DELAY_MS,
   commitSwapEscrow,
@@ -56,6 +59,59 @@ function codeMatches(storedCode: string, inputCode: string): boolean {
   const parts = s.split('-');
   const suffix = parts[parts.length - 1];
   return Boolean(suffix && suffix.length >= 4 && suffix === q);
+}
+
+function reconcileActiveFlowPassesInPlace(
+  state: FestivalStateSnapshot,
+  nowMs: number,
+  targetCrewId?: string,
+): void {
+  const activePasses = Object.values(state.flowPasses).filter(
+    (fp) =>
+      fp.status === 'ACTIVE' &&
+      (!targetCrewId || fp.crewId === targetCrewId),
+  );
+  if (activePasses.length === 0) return;
+
+  const venueById = new Map(state.venues.map((v) => [v.id, v]));
+  for (const fp of activePasses) {
+    const crew = state.crews[fp.crewId];
+    if (!crew) continue;
+
+    if (fp.partySize !== crew.groupSize) {
+      const delta = crew.groupSize - fp.partySize;
+      for (const st of fp.stops) {
+        if (st.status === 'EN_ROUTE') {
+          const v = venueById.get(st.venueId);
+          if (v) {
+            v.virtualQueue = Math.max(0, v.virtualQueue + delta);
+            v.updatedAtMs = nowMs;
+          }
+        }
+      }
+      fp.partySize = crew.groupSize;
+    }
+
+    const resolvedWin = resolveCrewFlowWindow({
+      crew,
+      effectiveClockMin: state.effectiveClockMin,
+      effectiveLineup: state.effectiveLineup,
+    });
+
+    const shouldSyncWindow =
+      Boolean(targetCrewId) ||
+      fp.targetArrivalMin === null ||
+      resolvedWin.targetStageArrivalMin === null ||
+      Math.abs(fp.targetArrivalMin - resolvedWin.targetStageArrivalMin) <= 60;
+
+    if (shouldSyncWindow) {
+      fp.originAnchorId = resolvedWin.originAnchorId;
+      fp.nextStage = resolvedWin.nextConcertSet?.stage ?? null;
+      fp.targetArrivalMin = resolvedWin.targetStageArrivalMin;
+      fp.usableBudgetMinutes = resolvedWin.usableBudgetMinutes;
+      fp.updatedAtMs = nowMs;
+    }
+  }
 }
 
 /**
@@ -355,6 +411,8 @@ export function applyFestivalCommand(
       existing.lastHeartbeatMs = nowMs;
 
       if (scheduleAffected) {
+        reconcileActiveFlowPassesInPlace(state, nowMs, existing.id);
+
         runRedistributionSolver(state, {
           trigger: 'CREW_PLAN_UPDATED',
           nowMs,
@@ -992,7 +1050,11 @@ export function applyFestivalCommand(
       };
 
       state.flowPasses[id] = created;
-      crew.chainedFlowVenueIds = stops.map((s) => s.venueId).slice(0, 3);
+      crew.chainedFlowVenueIds = stops
+        .filter((s) => s.status === 'EN_ROUTE')
+        .map((s) => s.venueId)
+        .slice(0, 3);
+      reconcileActiveBookingsAndEscrows(state, nowMs);
       state.version += 1;
       return {
         ok: true,
@@ -1024,6 +1086,18 @@ export function applyFestivalCommand(
       }
       fp.status = 'CANCELLED';
       fp.updatedAtMs = nowMs;
+      const crew = state.crews[fp.crewId];
+      if (crew) {
+        const remainingStops = Object.values(state.flowPasses)
+          .filter((other) => other.crewId === crew.id && other.status === 'ACTIVE')
+          .flatMap((other) =>
+            other.stops
+              .filter((s) => s.status === 'EN_ROUTE')
+              .map((s) => s.venueId),
+          );
+        crew.chainedFlowVenueIds = [...new Set(remainingStops)].slice(0, 3);
+      }
+      reconcileActiveBookingsAndEscrows(state, nowMs);
       state.version += 1;
       return {
         ok: true,
@@ -1095,8 +1169,12 @@ export function applyFestivalCommand(
       state.flowPasses[newId] = reroutedFp;
       const crew = state.crews[fp.crewId];
       if (crew) {
-        crew.chainedFlowVenueIds = newStops.map((s) => s.venueId).slice(0, 3);
+        crew.chainedFlowVenueIds = newStops
+          .filter((s) => s.status === 'EN_ROUTE')
+          .map((s) => s.venueId)
+          .slice(0, 3);
       }
+      reconcileActiveBookingsAndEscrows(state, nowMs);
 
       state.version += 1;
       return {
@@ -1429,6 +1507,17 @@ export function applyFestivalCommand(
           flowPass.status = 'COMPLETED';
         }
         flowPass.updatedAtMs = nowMs;
+        const fpCrew = state.crews[flowPass.crewId];
+        if (fpCrew) {
+          const remainingEnRoute = Object.values(state.flowPasses)
+            .filter((other) => other.crewId === fpCrew.id && other.status === 'ACTIVE')
+            .flatMap((other) =>
+              other.stops
+                .filter((s) => s.status === 'EN_ROUTE')
+                .map((s) => s.venueId),
+            );
+          fpCrew.chainedFlowVenueIds = [...new Set(remainingEnRoute)].slice(0, 3);
+        }
 
         const checkInId = generateCoreId('chk');
         const checkIn: VerifiedCheckIn = {
@@ -1508,6 +1597,7 @@ export function applyFestivalCommand(
       };
 
       refreshClockLineupAndSessions(state, nowMs);
+      reconcileActiveFlowPassesInPlace(state, nowMs);
       runRedistributionSolver(state, {
         trigger: 'CLOCK_UPDATED',
         nowMs,
@@ -1573,6 +1663,7 @@ export function applyFestivalCommand(
       }
 
       refreshClockLineupAndSessions(state, nowMs);
+      reconcileActiveFlowPassesInPlace(state, nowMs);
       runRedistributionSolver(state, {
         trigger: 'STAGE_SCHEDULE_SHIFT',
         nowMs,

@@ -9,6 +9,7 @@ import type {
 
 export const FESTIVAL_REDIS_STATE_KEY = 'setroute:festival:v2';
 export const FESTIVAL_REDIS_VER_KEY = 'setroute:festival:v2:ver';
+export const GEMINI_MODEL_COOLDOWNS_REDIS_KEY = 'setroute:gemini:cooldowns:v1';
 
 export const REDIS_CAS_LUA_SCRIPT = `
 local cur = redis.call('GET', KEYS[1])
@@ -26,6 +27,8 @@ export interface FestivalRepository {
     command: FestivalCommand,
     nowMs?: number,
   ): Promise<FestivalCommandResult>;
+  getModelCooldowns?(): Promise<Record<string, number>>;
+  setModelCooldown?(modelId: string, cooldownUntilMs: number): Promise<void>;
 }
 
 export function isValidFestivalSnapshot(
@@ -52,12 +55,20 @@ export interface InMemoryCasOptions {
   onBeforeCasCommit?: (attempt: number, command: FestivalCommand) => Promise<void> | void;
 }
 
+let inMemoryCooldownResetEpoch = 0;
+
+export function clearAllInMemoryRepositoryCooldowns(): void {
+  inMemoryCooldownResetEpoch += 1;
+}
+
 export class InMemoryCasFestivalRepository implements FestivalRepository {
   private currentState: FestivalStateSnapshot;
   private storeVersion: number;
   private readonly maxRetries: number;
   private readonly onMutate?: (snapshot: FestivalStateSnapshot) => void;
   private onBeforeCasCommit?: InMemoryCasOptions['onBeforeCasCommit'];
+  private readonly persistedCooldowns = new Map<string, number>();
+  private cooldownEpoch = inMemoryCooldownResetEpoch;
 
   constructor(options?: InMemoryCasOptions) {
     this.currentState =
@@ -138,6 +149,36 @@ export class InMemoryCasFestivalRepository implements FestivalRepository {
         'Conflict de concurență (CAS) după reîncercări multiple. Reîncearcă acțiunea.',
       snapshot: structuredClone(this.currentState),
     };
+  }
+
+  private syncCooldownEpoch(): void {
+    if (this.cooldownEpoch !== inMemoryCooldownResetEpoch) {
+      this.persistedCooldowns.clear();
+      this.cooldownEpoch = inMemoryCooldownResetEpoch;
+    }
+  }
+
+  async getModelCooldowns(): Promise<Record<string, number>> {
+    this.syncCooldownEpoch();
+    const now = Date.now();
+    const out: Record<string, number> = {};
+    for (const [modelId, untilMs] of this.persistedCooldowns.entries()) {
+      if (untilMs > now) {
+        out[modelId] = untilMs;
+      } else {
+        this.persistedCooldowns.delete(modelId);
+      }
+    }
+    return out;
+  }
+
+  async setModelCooldown(
+    modelId: string,
+    cooldownUntilMs: number,
+  ): Promise<void> {
+    if (!modelId || !Number.isFinite(cooldownUntilMs)) return;
+    this.syncCooldownEpoch();
+    this.persistedCooldowns.set(modelId, Math.round(cooldownUntilMs));
   }
 }
 
@@ -274,5 +315,78 @@ export class UpstashCasFestivalRepository implements FestivalRepository {
         'Conflict de concurență la salvare după reîncercări multiple. Te rugăm să încerci din nou.',
       snapshot: latest,
     };
+  }
+
+  async getModelCooldowns(): Promise<Record<string, number>> {
+    try {
+      const redisLike = this.redis as unknown as {
+        hgetall?: (key: string) => Promise<Record<string, unknown> | null>;
+        get?: (key: string) => Promise<unknown>;
+      };
+      const now = Date.now();
+      let rawMap: Record<string, unknown> | null = null;
+      if (typeof redisLike.hgetall === 'function') {
+        rawMap = await redisLike.hgetall(GEMINI_MODEL_COOLDOWNS_REDIS_KEY);
+      } else if (typeof redisLike.get === 'function') {
+        const raw = await redisLike.get(GEMINI_MODEL_COOLDOWNS_REDIS_KEY);
+        if (typeof raw === 'string') {
+          rawMap = JSON.parse(raw) as Record<string, unknown>;
+        } else if (raw && typeof raw === 'object') {
+          rawMap = raw as Record<string, unknown>;
+        }
+      }
+      if (!rawMap || typeof rawMap !== 'object') return {};
+      const out: Record<string, number> = {};
+      for (const [modelId, val] of Object.entries(rawMap)) {
+        const num = Number(val);
+        if (Number.isFinite(num) && num > now) {
+          out[modelId] = num;
+        }
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  }
+
+  async setModelCooldown(
+    modelId: string,
+    cooldownUntilMs: number,
+  ): Promise<void> {
+    if (!modelId || !Number.isFinite(cooldownUntilMs)) return;
+    try {
+      const rounded = Math.round(cooldownUntilMs);
+      const redisLike = this.redis as unknown as {
+        hset?: (key: string, kv: Record<string, number>) => Promise<unknown>;
+        expire?: (key: string, seconds: number) => Promise<unknown>;
+        get?: (key: string) => Promise<unknown>;
+        set?: (
+          key: string,
+          value: string,
+          opts?: { ex?: number },
+        ) => Promise<unknown>;
+      };
+      if (typeof redisLike.hset === 'function') {
+        await redisLike.hset(GEMINI_MODEL_COOLDOWNS_REDIS_KEY, {
+          [modelId]: rounded,
+        });
+        if (typeof redisLike.expire === 'function') {
+          await redisLike.expire(GEMINI_MODEL_COOLDOWNS_REDIS_KEY, 3600);
+        }
+      } else if (
+        typeof redisLike.get === 'function' &&
+        typeof redisLike.set === 'function'
+      ) {
+        const current = await this.getModelCooldowns();
+        current[modelId] = rounded;
+        await redisLike.set(
+          GEMINI_MODEL_COOLDOWNS_REDIS_KEY,
+          JSON.stringify(current),
+          { ex: 3600 },
+        );
+      }
+    } catch {
+      // Non-blocking best-effort cache persistence
+    }
   }
 }

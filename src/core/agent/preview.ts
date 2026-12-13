@@ -1,5 +1,14 @@
 import { GoogleGenAI } from '@google/genai';
-import { GEMINI_LIVE_MODELS, resolveGeminiApiKey } from './geminiFestivalAgent.js';
+import {
+  classifyUpstreamGeminiError,
+  GEMINI_LIVE_MODELS,
+  getGeminiGenerationConfigForModel,
+  hydrateModelCooldownsFromRepository,
+  isLiveGeminiNetworkAllowed,
+  orderCandidateModelsByCooldown,
+  recordModelCooldown,
+  resolveGeminiApiKey,
+} from './geminiFestivalAgent.js';
 import { matchAnchorZone, matchEquivalenceGroup, normalizeText } from './agentTools.js';
 import { choiceKey, guide, type Intent, type Preferences } from './guidance.js';
 import {
@@ -107,7 +116,7 @@ export async function previewTurn(
   crewId: string,
   body: Record<string, unknown>,
   now = Date.now(),
-  key = resolveGeminiApiKey(),
+  key = isLiveGeminiNetworkAllowed() ? resolveGeminiApiKey() : null,
 ) {
   const snapshot = await repository.getSnapshot(now);
   const crew = snapshot.crews[crewId];
@@ -123,6 +132,7 @@ export async function previewTurn(
   let change = localIntent(message, snapshot),
     modelUsed = 'local';
   if (message && key) {
+    await hydrateModelCooldownsFromRepository(repository);
     const client = new GoogleGenAI({ apiKey: key });
     const input = JSON.stringify({
       message,
@@ -147,15 +157,16 @@ export async function previewTurn(
         .filter((b) => b.crewId === crewId && b.status === 'CONFIRMED')
         .map((b) => [b.venueName, snapshot.sessions[b.sessionId]?.startHHMM]),
     });
-    for (const model of GEMINI_LIVE_MODELS.slice(0, 2)) {
+    for (const model of orderCandidateModelsByCooldown(GEMINI_LIVE_MODELS).slice(0, 2)) {
       try {
         const res = await client.interactions.create(
           {
             model,
             input,
+            generation_config: getGeminiGenerationConfigForModel(model),
             system_instruction: `Translate the latest festival request to a JSON object with ONLY explicitly changed constraints. No prose or actions. Use categories (array of food, drinks, toilet, entertainment, merch), venue (exact id for named place), experience (equivalenceGroup for named activity), artist (target id), origin (Main Stage, Side Stage, Pulse Stage, ENTRY_QR, PLAZA_CENTRAL), priority (price, walk or time), groupSize, budget (lei per person), buffer (minutes early), maxMinutes, availableFrom (festival minutes, add 1440 after midnight). Include entertainment for any timed experience. Omit unknowns. If refining, omit unchanged fields.`,
           },
-          { timeout_ms: 4500, maxRetries: 0 },
+          { timeout_ms: 22000, maxRetries: 0 },
         );
         const parsed = clean(
           JSON.parse((res.output_text ?? '').replace(/^```(json)?|```$/g, '').trim()),
@@ -166,7 +177,17 @@ export async function previewTurn(
           modelUsed = model;
         }
         break;
-      } catch {
+      } catch (err) {
+        const errName =
+          typeof err === 'object' && err !== null && 'name' in err
+            ? String((err as { name?: unknown }).name ?? '')
+            : '';
+        const isClientTimeout =
+          errName === 'APIConnectionTimeoutError' || errName === 'RequestTimeoutError';
+        const errClass = classifyUpstreamGeminiError(err);
+        if (errClass.failoverEligible && !isClientTimeout) {
+          recordModelCooldown(model, errClass.retryCooldownMs, repository);
+        }
         continue;
       }
     }

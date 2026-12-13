@@ -124,12 +124,17 @@ export function MapExplorerView({
   const effectiveWindowContext: ActiveWindowContext | null = useMemo(() => {
     if (windowContext) return windowContext;
     const toStage = activeConfirmedFlowPass?.nextStage ?? crewFlowWindow.nextConcertSet?.stage ?? null;
+    const sameTargetConcertWindow =
+      crewFlowWindow.nextConcertSet?.stage === toStage &&
+      (activeConfirmedFlowPass?.targetArrivalMin == null ||
+        crewFlowWindow.targetStageArrivalMin == null ||
+        Math.abs(activeConfirmedFlowPass.targetArrivalMin - crewFlowWindow.targetStageArrivalMin) <= 60);
     const targetArrivalMinutes =
-      (crewFlowWindow.nextConcertSet?.stage === toStage
+      (sameTargetConcertWindow
         ? crewFlowWindow.targetStageArrivalMin
         : activeConfirmedFlowPass?.targetArrivalMin) ?? null;
     const usableBudgetMinutes =
-      (crewFlowWindow.nextConcertSet?.stage === toStage
+      (sameTargetConcertWindow
         ? crewFlowWindow.usableBudgetMinutes
         : activeConfirmedFlowPass?.usableBudgetMinutes) ?? null;
 

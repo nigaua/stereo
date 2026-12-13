@@ -3,12 +3,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Send, Sparkles, X } from 'lucide-react';
 import type { AgentUiDirectives } from '@/core/agent/agentTools';
+import type { AgentTranscriptTurn } from '@/core/agent/geminiFestivalAgent';
 import {
   confirmReroute,
   computeQueueRerouteAlerts,
   type QueueRerouteAlert,
 } from '@/components/FanQuickNotificationsAndPasses';
 import {
+  sendFestivalAgentTurn,
   sendFestivalCommand,
   useFestivalStore,
   type ClientAgentTurnResult,
@@ -25,7 +27,7 @@ import { useBrandMotion } from '@/design/motion';
 import { cn } from '@/lib/cn';
 
 export interface ChatMessageAction {
-  kind: 'VIEW_MAP' | 'OPEN_PASSES';
+  kind: 'VIEW_MAP' | 'OPEN_PASSES' | 'VIEW_SCHEDULE';
   label: string;
   directives: AgentUiDirectives;
 }
@@ -64,9 +66,15 @@ function renderInlineCodeTokens(segment: string, keyPrefix: string): React.React
 }
 
 export function renderFormattedChatText(text: string): React.ReactNode {
-  const normalizedBullets = text.replace(/^[ \t]*[-*][ \t]+/gm, '• ');
-  const parts = normalizedBullets.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\s][^*\n]*[^*\s]\*)/g);
-  if (parts.length <= 1) return normalizedBullets;
+  const normalizedMarkdown = text
+    .replace(/^[ \t]*-{3,}[ \t]*$/gm, '')
+    .replace(/^[ \t]*#{1,4}[ \t]+(.+)$/gm, (_m, heading: string) =>
+      heading.startsWith('**') && heading.endsWith('**') ? heading : `**${heading.trim()}**`,
+    )
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/^[ \t]*[-*][ \t]+/gm, '• ');
+  const parts = normalizedMarkdown.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\s][^*\n]*[^*\s]\*)/g);
+  if (parts.length <= 1) return normalizedMarkdown;
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
@@ -108,6 +116,22 @@ export function appendCrewScopedMessage(
   };
 }
 
+export function extractRecentTranscriptForTurn(
+  historyByCrewId: Record<string, ChatMessage[]>,
+  targetCrewId: string,
+  maxMessages = 6,
+): AgentTranscriptTurn[] {
+  const existing = historyByCrewId[targetCrewId] ?? [];
+  return existing
+    .filter((m) => m.id !== WELCOME_CHAT_MESSAGE.id && !m.id.startsWith('err_'))
+    .slice(-maxMessages)
+    .map((m) => ({
+      role: m.role,
+      text: m.text.trim().slice(0, 600),
+    }))
+    .filter((m) => m.text.length > 0);
+}
+
 export function deriveAssistantReplyActions(
   turn: Pick<ClientAgentTurnResult, 'toolCallsExecuted' | 'uiDirectives' | 'snapshot'>,
   targetCrewId: string,
@@ -115,12 +139,18 @@ export function deriveAssistantReplyActions(
   const actions: ChatMessageAction[] = [];
   const okToolNames = new Set(turn.toolCallsExecuted.filter((t) => t.ok).map((t) => t.name));
 
+  const explicitTab = turn.uiDirectives?.activeTab;
+  const hasVenueFocus = (turn.uiDirectives?.focusVenueIds?.length ?? 0) > 0;
+  const hasNonMapTabDirective =
+    !hasVenueFocus && (explicitTab === 'schedule' || explicitTab === 'select');
+
   const hasMapDirective =
-    turn.uiDirectives?.activeTab === 'map' ||
-    (turn.uiDirectives?.focusVenueIds?.length ?? 0) > 0 ||
-    okToolNames.has('create_queue_route') ||
-    okToolNames.has('book_session_or_join_standby') ||
-    okToolNames.has('focus_map_route');
+    !hasNonMapTabDirective &&
+    (explicitTab === 'map' ||
+      hasVenueFocus ||
+      okToolNames.has('create_queue_route') ||
+      okToolNames.has('book_session_or_join_standby') ||
+      okToolNames.has('focus_map_route'));
 
   if (hasMapDirective) {
     actions.push({
@@ -132,12 +162,21 @@ export function deriveAssistantReplyActions(
         highlightSessionId: turn.uiDirectives?.highlightSessionId,
       },
     });
+  } else if (hasNonMapTabDirective) {
+    actions.push({
+      kind: 'VIEW_SCHEDULE',
+      label: explicitTab === 'select' ? 'Vezi lineup-ul' : 'Vezi programul',
+      directives: {
+        activeTab: explicitTab,
+      },
+    });
   }
 
   const touchedPassOrStandby =
     okToolNames.has('book_session_or_join_standby') ||
     okToolNames.has('create_queue_route') ||
-    okToolNames.has('respond_to_swap_offer');
+    okToolNames.has('respond_to_swap_offer') ||
+    (okToolNames.has('manage_active_passes') && hasMapDirective);
 
   if (touchedPassOrStandby && turn.snapshot) {
     const hasActivePass =
@@ -177,7 +216,7 @@ const QUICK_SUGGESTIONS = [
 ] as const;
 
 export interface FanPlannerSheetProps {
-  guide: Guide;
+  guide?: Guide;
   crewId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -197,6 +236,7 @@ export function FanPlannerSheet({
   const [input, setInput] = useState('');
   const [sendingByCrewId, setSendingByCrewId] = useState<Record<string, boolean>>({});
   const [messagesByCrewId, setMessagesByCrewId] = useState<Record<string, ChatMessage[]>>({});
+  const [lastModelByCrewId, setLastModelByCrewId] = useState<Record<string, string>>({});
   const [dismissedReroutesByCrewId, setDismissedReroutesByCrewId] = useState<Record<string, string[]>>(
     {},
   );
@@ -285,8 +325,9 @@ export function FanPlannerSheet({
   const submitPrompt = async (promptText: string) => {
     const trimmed = promptText.trim();
     const targetCrewId = crewId;
-    if (!trimmed || guide.pending || sendingByCrewId[targetCrewId]) return;
+    if (!trimmed || guide?.pending || sendingByCrewId[targetCrewId]) return;
 
+    const priorHistory = extractRecentTranscriptForTurn(messagesByCrewId, targetCrewId);
     const userMsg: ChatMessage = {
       id: `u_${Date.now()}`,
       role: 'user',
@@ -298,12 +339,22 @@ export function FanPlannerSheet({
     if (!open) onOpenChange(true);
 
     try {
-      const reply = await guide.ask(trimmed);
+      const turn = await sendFestivalAgentTurn({
+        crewId: targetCrewId,
+        message: trimmed,
+        recentMessages: priorHistory,
+      });
+      const actions = deriveAssistantReplyActions(turn, targetCrewId);
+      setLastModelByCrewId((prev) => ({ ...prev, [targetCrewId]: turn.modelUsed }));
+      if (guide?.asked) {
+        guide.reset();
+      }
       setMessagesByCrewId((prev) =>
         appendCrewScopedMessage(prev, targetCrewId, {
           id: 'a_' + Date.now(),
           role: 'assistant',
-          text: reply,
+          text: turn.replyText,
+          actions: actions.length > 0 ? actions : undefined,
         }),
       );
     } catch (err) {
@@ -365,7 +416,12 @@ export function FanPlannerSheet({
                       ) : null}
                     </div>
                     <p className="truncate text-[12px] font-semibold text-ink-2">
-                      {(guide.model ? guide.model !== 'local' : snapshot.opsConfig.geminiConfigured)
+                      {(lastModelByCrewId[crewId]
+                        ? lastModelByCrewId[crewId] !== 'deterministic-solver-fallback' &&
+                          lastModelByCrewId[crewId] !== 'local'
+                        : guide?.model
+                          ? guide.model !== 'local'
+                          : snapshot.opsConfig.geminiConfigured)
                         ? 'Traseu și rezervări pentru grup'
                         : 'Mod local · pentru grupul tău'}
                     </p>
@@ -564,7 +620,7 @@ export function FanPlannerSheet({
                   </div>
                 ) : null}
 
-                {!sending && (guide.asked || guide.notice) && (
+                {!sending && guide && (guide.asked || guide.notice) && (
                   <ChoicePanel
                     g={guide}
                     showMap={(id) => {
@@ -577,7 +633,7 @@ export function FanPlannerSheet({
                     }}
                   />
                 )}
-                {!sending && !guide.asked && (
+                {!sending && !guide?.asked && messages.length <= 1 && (
                   <>
                     {' '}
                     {/* Quick 1-tap example pills */}

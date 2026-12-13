@@ -6,6 +6,7 @@ import type { Connect, Plugin } from 'vite';
 import {
   resolveGeminiApiKey,
   runFestivalAgentTurn,
+  sanitizeTranscriptTurns,
 } from './src/core/agent/geminiFestivalAgent';
 import { createDefaultLiveFestivalState } from './src/core/domain/seed';
 import type {
@@ -297,6 +298,7 @@ export function createLiveVenuesMiddleware(options?: {
               repository: festivalRepo,
               crewId,
               message,
+              recentMessages: sanitizeTranscriptTurns(body.recentMessages),
               nowMs: Date.now(),
             });
             sendJson(res, 200, {

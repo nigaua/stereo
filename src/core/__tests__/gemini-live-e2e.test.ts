@@ -104,13 +104,14 @@ describe('Secret Hygiene & .gitignore Protection for .env.local', () => {
   });
 });
 
-const hasLiveGeminiKey = Boolean(resolveGeminiApiKey());
+const shouldRunLiveGeminiE2e =
+  process.env.RUN_LIVE_GEMINI_E2E === '1' && Boolean(resolveGeminiApiKey());
 
-describe.runIf(hasLiveGeminiKey)(
-  'Live Upstream Gemini 3.8 Flash Multi-Turn Tool-Calling End-to-End',
+describe.runIf(shouldRunLiveGeminiE2e)(
+  'Live Upstream Gemini 4 Hydrogen Multi-Turn Tool-Calling End-to-End',
   () => {
     it(
-      'executes stateful 3-turn planning, queue routing, swap-offer acceptance, and 5-person capacity protection via live Gemini 3.8 Flash',
+      'executes stateful 3-turn planning, queue routing, swap-offer acceptance, and 5-person capacity protection via live Gemini 4 Hydrogen',
       async () => {
         const baseNowMs = Date.now();
         const initial = createDefaultLiveFestivalState(baseNowMs, {

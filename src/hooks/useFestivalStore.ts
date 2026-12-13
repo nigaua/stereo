@@ -3,6 +3,7 @@ import type {
   AgentUiDirectives,
   ExecutedToolRecord,
 } from '@/core/agent/agentTools';
+import type { AgentTranscriptTurn } from '@/core/agent/geminiFestivalAgent';
 import { computeEffectiveFestivalSeconds } from '@/core/domain/clockAndLineup';
 import { createDefaultLiveFestivalState } from '@/core/domain/seed';
 import type {
@@ -257,6 +258,7 @@ export interface ClientAgentTurnResult {
 export async function sendFestivalAgentTurn(params: {
   crewId: string;
   message: string;
+  recentMessages?: readonly AgentTranscriptTurn[];
 }): Promise<ClientAgentTurnResult> {
   const res = await fetch('/api/agent', {
     method: 'POST',

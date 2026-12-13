@@ -2,6 +2,7 @@ import { previewTurn } from '../src/core/agent/preview.js';
 import {
   resolveGeminiApiKey,
   runFestivalAgentTurn,
+  sanitizeTranscriptTurns,
 } from '../src/core/agent/geminiFestivalAgent.js';
 import { getServerFestivalRepository } from './festival.js';
 
@@ -51,6 +52,7 @@ export async function POST(request: Request): Promise<Response> {
       repository,
       crewId,
       message,
+      recentMessages: sanitizeTranscriptTurns(body.recentMessages),
       nowMs: Date.now(),
     });
 

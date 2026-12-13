@@ -284,7 +284,7 @@ export function StaffDashboardPage() {
                 geminiReady ? 'stamp-green' : 'border-ink bg-paper-dim text-ink',
               )}
             >
-              {geminiReady ? 'GEMINI 3.8 FLASH ACTIV' : 'AI: MOD LOCAL DETERMINIST'}
+              {geminiReady ? 'GEMINI 4 HYDROGEN ACTIV' : 'AI: MOD LOCAL DETERMINIST'}
             </span>
             <span
               data-testid="staff-sse-badge"
@@ -582,7 +582,7 @@ export function StaffDashboardPage() {
                   Cold Start (0 live)
                 </button>
               </div>
-              <DemoNote text="„Re-Seed Live (19:05)” readuce instant toate cele 14 locații și rezervările inițiale pentru o demonstrație nouă. De asemenea, adaugă `GEMINI_API_KEY=...` în `.env.local` înainte de pitch pentru modul Gemini 3.8 Flash." />
+              <DemoNote text="„Re-Seed Live (19:05)” readuce instant toate cele 14 locații și rezervările inițiale pentru o demonstrație nouă. De asemenea, adaugă `GEMINI_API_KEY=...` în `.env.local` înainte de pitch pentru modul Gemini 4 Hydrogen." />
             </div>
           </Panel>
 

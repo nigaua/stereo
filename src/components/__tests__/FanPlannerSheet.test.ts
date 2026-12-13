@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appendCrewScopedMessage,
   deriveAssistantReplyActions,
+  extractRecentTranscriptForTurn,
   renderFormattedChatText,
   WELCOME_CHAT_MESSAGE,
   type ChatMessage,
@@ -97,6 +98,30 @@ describe('FanPlannerSheet per-crew history isolation & 1-tap reply actions', () 
     });
     const infoActions = deriveAssistantReplyActions(infoTurn, 'crew_ui_info');
     expect(infoActions).toEqual([]);
+
+    // 4. Explicit schedule tab directive -> VIEW_SCHEDULE ('Vezi programul'), not false VIEW_MAP
+    const scheduleActions = deriveAssistantReplyActions(
+      {
+        toolCallsExecuted: [
+          {
+            name: 'focus_map_route',
+            args: { activeTab: 'schedule' },
+            ok: true,
+            summary: 'Program deschis.',
+          },
+        ],
+        uiDirectives: { activeTab: 'schedule' },
+        snapshot: infoTurn.snapshot,
+      },
+      'crew_ui_info',
+    );
+    expect(scheduleActions).toEqual([
+      {
+        kind: 'VIEW_SCHEDULE',
+        label: 'Vezi programul',
+        directives: { activeTab: 'schedule' },
+      },
+    ]);
   });
 
   it('surfaces 1-tap queue reroute Agree/Refuse alerts when an active queue stop spikes in wait time', async () => {
@@ -167,5 +192,49 @@ describe('FanPlannerSheet per-crew history isolation & 1-tap reply actions', () 
     expect(Array.isArray(bulletWithNested)).toBe(true);
     const firstChunk = (bulletWithNested as unknown[])[0];
     expect(firstChunk).toBe('• ');
+
+    // Markdown ### headings and --- dividers emitted by Gemini 4 Hydrogen
+    const headingAndRule = renderFormattedChatText(
+      '### Programul concertelor\n---\n1. **RAVEN 808**',
+    );
+    expect(Array.isArray(headingAndRule)).toBe(true);
+    const flatStrings = (headingAndRule as unknown[]).filter(
+      (x): x is string => typeof x === 'string',
+    );
+    expect(flatStrings.some((s) => s.includes('###') || s.includes('---'))).toBe(
+      false,
+    );
+  });
+
+  it('extracts crew-scoped recent transcript turns excluding welcome and error messages for /api/agent fallback', () => {
+    let history: Record<string, ChatMessage[]> = {};
+    history = appendCrewScopedMessage(history, 'crew_mem', {
+      id: 'u_1',
+      role: 'user',
+      text: 'Suntem 3 inși, vrem 3 concerte random recomandate de tine',
+    });
+    history = appendCrewScopedMessage(history, 'crew_mem', {
+      id: 'err_1',
+      role: 'assistant',
+      text: 'Conexiune întreruptă temporar',
+    });
+    history = appendCrewScopedMessage(history, 'crew_mem', {
+      id: 'a_1',
+      role: 'assistant',
+      text: 'Vă recomand RAVEN 808 la Side Stage, TRAVIS WAVE la Main Stage și SAINT JADE la Main Stage!',
+    });
+
+    const transcript = extractRecentTranscriptForTurn(history, 'crew_mem');
+    expect(transcript).toEqual([
+      {
+        role: 'user',
+        text: 'Suntem 3 inși, vrem 3 concerte random recomandate de tine',
+      },
+      {
+        role: 'assistant',
+        text: 'Vă recomand RAVEN 808 la Side Stage, TRAVIS WAVE la Main Stage și SAINT JADE la Main Stage!',
+      },
+    ]);
+    expect(extractRecentTranscriptForTurn(history, 'other_crew')).toEqual([]);
   });
 });

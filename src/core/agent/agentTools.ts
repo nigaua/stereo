@@ -6,10 +6,12 @@ import {
   STAGE_ANCHORS,
   type FestivalZoneId,
   type LiveVenue,
+  type MapCoordinate,
   type VenueCategory,
 } from '../../data/mockVenues.js';
 import type {
   CrewFlexibility,
+  CrewProfile,
   EffectiveArtistSet,
   FestivalStateSnapshot,
   SessionSlot,
@@ -66,36 +68,85 @@ export function matchAnchorZone(query: string): FestivalZoneId | null {
   return null;
 }
 
+const ARTIST_STOP_WORDS = new Set([
+  'stage',
+  'main',
+  'side',
+  'pulse',
+  'live',
+  'the',
+  'and',
+  'crew',
+  'b2b',
+  'set',
+  'sets',
+  'concert',
+  'concerte',
+  'random',
+  'scena',
+  'scene',
+  'ora',
+  'ro',
+  'show',
+  'band',
+  'synth',
+  'house',
+  'trap',
+  'techno',
+  'urban',
+]);
+
+export function isMeaningfulArtistToken(tok: string): boolean {
+  if (!tok || ARTIST_STOP_WORDS.has(tok)) return false;
+  return tok.length >= 4 || tok === '808' || tok === 'vex';
+}
+
 export function matchArtistSet(
   query: string,
   lineup: readonly EffectiveArtistSet[],
 ): EffectiveArtistSet | null {
   const q = normalizeText(query);
-  if (!q) return null;
+  if (!q || ARTIST_STOP_WORDS.has(q)) return null;
 
-  // 1. Direct ID or full/partial artist name match
+  const qTokens = q.split(' ').filter(Boolean);
+  const meaningfulQueryTokens = qTokens.filter(isMeaningfulArtistToken);
+
+  // 1. Direct ID or full artist name match
   for (const set of lineup) {
     const normName = normalizeText(set.artistName);
     const normId = normalizeText(set.id);
-    if (q === normId || q === normName || normName.includes(q) || q.includes(normName)) {
+    if (q === normId || q === normName) {
+      return set;
+    }
+    if (normName.length >= 4 && q.includes(normName)) {
       return set;
     }
   }
 
-  // 2. Significant token match (tokens >= 4 chars excluding generic stage words)
-  const stopWords = new Set(['stage', 'main', 'side', 'pulse', 'live', 'the', 'and', 'crew']);
-  const queryTokens = q
-    .split(' ')
-    .filter((t) => t.length >= 4 && !stopWords.has(t));
+  // 2. Multi-token phrase or token-level match (never matching generic stop-words or inner-word noise)
+  if (meaningfulQueryTokens.length > 0) {
+    for (const set of lineup) {
+      const normName = normalizeText(set.artistName);
+      if (q.includes(' ') && q.length >= 5 && normName.includes(q)) {
+        return set;
+      }
+    }
 
-  if (queryTokens.length > 0) {
     let bestSet: EffectiveArtistSet | null = null;
     let bestScore = 0;
     for (const set of lineup) {
       const normName = normalizeText(set.artistName);
+      const nameTokens = normName.split(' ').filter(Boolean);
       let score = 0;
-      for (const tok of queryTokens) {
-        if (normName.includes(tok)) score += 1;
+      for (const tok of meaningfulQueryTokens) {
+        if (nameTokens.some((nt) => nt === tok)) {
+          score += 2;
+        } else if (
+          tok.length >= 4 &&
+          nameTokens.some((nt) => nt.startsWith(tok))
+        ) {
+          score += 1;
+        }
       }
       if (score > bestScore) {
         bestScore = score;
@@ -129,6 +180,223 @@ export function matchArtistSet(
   }
 
   return null;
+}
+
+export type SetTemporalStatus = 'ENDED' | 'LIVE_NOW' | 'UPCOMING';
+
+export function getSetTemporalStatus(
+  set: Pick<EffectiveArtistSet, 'startMinutes' | 'endMinutes'>,
+  effectiveClockMin: number,
+): SetTemporalStatus {
+  if (set.endMinutes <= effectiveClockMin) return 'ENDED';
+  if (set.startMinutes <= effectiveClockMin) return 'LIVE_NOW';
+  return 'UPCOMING';
+}
+
+export interface ComputedFreeWindowDigest {
+  windowIndex: number;
+  label: string;
+  fromZone: FestivalZoneId;
+  fromLabel: string;
+  fromMin: number;
+  fromHHMM: string;
+  toSetId: string;
+  toArtist: string;
+  toStage: EffectiveArtistSet['stage'];
+  toConcertStartMin: number;
+  toConcertStartHHMM: string;
+  targetStageArrivalMin: number;
+  targetStageArrivalHHMM: string;
+  rawGapMinutes: number;
+  bufferMinutes: number;
+  directStageWalkMinutes: number;
+  usableBudgetMinutes: number;
+  detourMinutesAfterDirectWalk: number;
+  canFitQuickStop: boolean;
+}
+
+export interface CrewScheduleDigest {
+  selectedConcerts: Array<{
+    id: string;
+    artistName: string;
+    stage: EffectiveArtistSet['stage'];
+    genre: string;
+    isHeadliner: boolean;
+    startHHMM: string;
+    endHHMM: string;
+    startMinutes: number;
+    endMinutes: number;
+    appliedDelayMinutes: number;
+    overrideNoteRo: string | null;
+    temporalStatus: SetTemporalStatus;
+  }>;
+  overlapWarnings: string[];
+  pastOrStartedWarnings: string[];
+  freeWindows: ComputedFreeWindowDigest[];
+}
+
+export function computeCrewScheduleDigest(
+  state: FestivalStateSnapshot,
+  crew: CrewProfile,
+): CrewScheduleDigest {
+  const selectedRaw = crew.mustSeeSetIds
+    .map((id) => state.effectiveLineup.find((s) => s.id === id))
+    .filter((s): s is EffectiveArtistSet => Boolean(s))
+    .sort(
+      (a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes,
+    );
+
+  const selectedConcerts = selectedRaw.map((s) => ({
+    id: s.id,
+    artistName: s.artistName,
+    stage: s.stage,
+    genre: s.genre,
+    isHeadliner: Boolean(s.isHeadliner),
+    startHHMM: s.startHHMM,
+    endHHMM: s.endHHMM,
+    startMinutes: s.startMinutes,
+    endMinutes: s.endMinutes,
+    appliedDelayMinutes: s.appliedDelayMinutes,
+    overrideNoteRo: s.overrideNoteRo,
+    temporalStatus: getSetTemporalStatus(s, state.effectiveClockMin),
+  }));
+
+  const pastOrStartedWarnings: string[] = [];
+  for (const s of selectedConcerts) {
+    if (s.temporalStatus === 'ENDED') {
+      pastOrStartedWarnings.push(
+        `${s.artistName} (${s.startHHMM}–${s.endHHMM} @ ${s.stage}) s-a încheiat deja (ora actuală: ${state.effectiveClockHHMM}).`,
+      );
+    } else if (
+      s.temporalStatus === 'LIVE_NOW' &&
+      s.id !== crew.boundOriginSetId
+    ) {
+      pastOrStartedWarnings.push(
+        `${s.artistName} (${s.startHHMM}–${s.endHHMM} @ ${s.stage}) a început deja și este LIVE acum (până la ${s.endHHMM}).`,
+      );
+    }
+  }
+
+  const overlapWarnings: string[] = [];
+  const activeOrUpcomingSelected = selectedRaw.filter(
+    (s) => s.endMinutes > state.effectiveClockMin,
+  );
+  for (let i = 0; i < activeOrUpcomingSelected.length; i++) {
+    for (let j = i + 1; j < activeOrUpcomingSelected.length; j++) {
+      const a = activeOrUpcomingSelected[i]!;
+      const b = activeOrUpcomingSelected[j]!;
+      const stageWalk =
+        a.stage === b.stage
+          ? 0
+          : getWalkMinutesBetweenCoords(
+              STAGE_ANCHORS[a.stage].coords,
+              STAGE_ANCHORS[b.stage].coords,
+            );
+      if (a.endMinutes > b.startMinutes) {
+        const overlapMin =
+          Math.min(a.endMinutes, b.endMinutes) - b.startMinutes;
+        overlapWarnings.push(
+          `Suprapunere ${overlapMin} min: ${a.artistName} (${a.startHHMM}–${a.endHHMM} @ ${a.stage}) se suprapune cu ${b.artistName} (${b.startHHMM}–${b.endHHMM} @ ${b.stage}).`,
+        );
+      } else if (a.endMinutes + stageWalk > b.startMinutes) {
+        overlapWarnings.push(
+          `Tranziție strânsă: între finalul ${a.artistName} (${a.endHHMM} @ ${a.stage}) și începutul ${b.artistName} (${b.startHHMM} @ ${b.stage}) sunt doar ${b.startMinutes - a.endMinutes} min, iar drumul între scene durează ${stageWalk} min.`,
+        );
+      }
+    }
+  }
+
+  const freeWindows: ComputedFreeWindowDigest[] = [];
+  const currentWin = resolveCrewFlowWindow({
+    crew,
+    effectiveClockMin: state.effectiveClockMin,
+    effectiveLineup: state.effectiveLineup,
+  });
+
+  if (currentWin.nextConcertSet) {
+    const toSet = currentWin.nextConcertSet;
+    const directWalk = getWalkMinutesBetweenCoords(
+      currentWin.originCoords,
+      STAGE_ANCHORS[toSet.stage].coords,
+    );
+    const targetArr =
+      currentWin.targetStageArrivalMin ??
+      toSet.startMinutes - crew.bufferMinutes;
+    const usable =
+      currentWin.usableBudgetMinutes ?? targetArr - currentWin.departMin;
+    const detour = usable - directWalk;
+    freeWindows.push({
+      windowIndex: 1,
+      label: `Plecare ${currentWin.originLabel} (${formatFestivalMinutes(currentWin.departMin)}) → ${toSet.artistName} (${toSet.startHHMM} @ ${toSet.stage})`,
+      fromZone: currentWin.originAnchorId,
+      fromLabel: currentWin.originLabel,
+      fromMin: currentWin.departMin,
+      fromHHMM: formatFestivalMinutes(currentWin.departMin),
+      toSetId: toSet.id,
+      toArtist: toSet.artistName,
+      toStage: toSet.stage,
+      toConcertStartMin: toSet.startMinutes,
+      toConcertStartHHMM: toSet.startHHMM,
+      targetStageArrivalMin: targetArr,
+      targetStageArrivalHHMM: formatFestivalMinutes(targetArr),
+      rawGapMinutes: toSet.startMinutes - currentWin.departMin,
+      bufferMinutes: crew.bufferMinutes,
+      directStageWalkMinutes: directWalk,
+      usableBudgetMinutes: usable,
+      detourMinutesAfterDirectWalk: detour,
+      canFitQuickStop: detour >= 6,
+    });
+  }
+
+  const upcomingChain = selectedRaw.filter(
+    (s) =>
+      s.id !== crew.boundOriginSetId &&
+      s.startMinutes >= currentWin.departMin &&
+      s.startMinutes > state.effectiveClockMin,
+  );
+  for (let k = 0; k < upcomingChain.length - 1; k++) {
+    const prevSet = upcomingChain[k]!;
+    const nextSet = upcomingChain[k + 1]!;
+    const fromMin = prevSet.endMinutes;
+    const directWalk =
+      prevSet.stage === nextSet.stage
+        ? 0
+        : getWalkMinutesBetweenCoords(
+            STAGE_ANCHORS[prevSet.stage].coords,
+            STAGE_ANCHORS[nextSet.stage].coords,
+          );
+    const targetArr = nextSet.startMinutes - crew.bufferMinutes;
+    const usable = targetArr - fromMin;
+    const detour = usable - directWalk;
+    freeWindows.push({
+      windowIndex: freeWindows.length + 1,
+      label: `După ${prevSet.artistName} (${prevSet.endHHMM} @ ${prevSet.stage}) → ${nextSet.artistName} (${nextSet.startHHMM} @ ${nextSet.stage})`,
+      fromZone: prevSet.stage,
+      fromLabel: prevSet.stage,
+      fromMin,
+      fromHHMM: formatFestivalMinutes(fromMin),
+      toSetId: nextSet.id,
+      toArtist: nextSet.artistName,
+      toStage: nextSet.stage,
+      toConcertStartMin: nextSet.startMinutes,
+      toConcertStartHHMM: nextSet.startHHMM,
+      targetStageArrivalMin: targetArr,
+      targetStageArrivalHHMM: formatFestivalMinutes(targetArr),
+      rawGapMinutes: nextSet.startMinutes - fromMin,
+      bufferMinutes: crew.bufferMinutes,
+      directStageWalkMinutes: directWalk,
+      usableBudgetMinutes: usable,
+      detourMinutesAfterDirectWalk: detour,
+      canFitQuickStop: detour >= 6,
+    });
+  }
+
+  return {
+    selectedConcerts,
+    overlapWarnings,
+    pastOrStartedWarnings,
+    freeWindows,
+  };
 }
 
 export function matchEquivalenceGroup(query: string): string | null {
@@ -200,11 +468,9 @@ export function matchFlowVenuesOrCategory(
 
   let category: VenueCategory | null = null;
   if (
-    q.includes('food') ||
-    q.includes('mancare') ||
-    q.includes('mancam') ||
-    q.includes('foame') ||
-    q.includes('masa')
+    /\b(food|eat\w*|hungry|meal|manca\w*|manan\w*|foame|masa|pranz|cina)\b/.test(
+      q,
+    )
   ) {
     category = 'food';
   } else if (
@@ -287,11 +553,22 @@ export const AGENT_TOOL_DECLARATIONS = [
           description:
             'Artist name or HH:MM time until which the crew stays at their current stage before leaving (e.g. "NOVA K" or "19:30").',
         },
+        clearStayUntil: {
+          type: 'boolean',
+          description:
+            'If true, clears any previously saved stay-until artist/time constraint so the crew departs right away.',
+        },
         mustSeeArtistQueries: {
           type: 'array',
           items: { type: 'string' },
           description:
             'List of must-see artist names or stage+time queries to add/protect (e.g. ["NOVA K", "TRAVIS WAVE"]). Existing saved concerts are preserved unless replaceMustSeeArtists is true.',
+        },
+        removeMustSeeArtistQueries: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional list of artist names or IDs to remove from the crew must-see concerts without clearing the rest.',
         },
         replaceMustSeeArtists: {
           type: 'boolean',
@@ -378,7 +655,12 @@ export const AGENT_TOOL_DECLARATIONS = [
           items: { type: 'string' },
           description:
             'Venue IDs, names, or categories (e.g. ["food", "toilet"] or ["taco-cartel"]).',
-          },
+        },
+        windowIndex: {
+          type: 'number',
+          description:
+            'Optional 1-based freeWindow index from update_crew_plan/CONTEXT LIVE NIBIRU when targeting an inter-concert break (e.g. 2 for the break after the first upcoming concert if there is no time before it).',
+        },
       },
       required: ['stopQueries'],
     },
@@ -402,6 +684,38 @@ export const AGENT_TOOL_DECLARATIONS = [
         },
       },
       required: ['decision'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'manage_active_passes',
+    description:
+      'Cancels an active session booking, cancels a standby request, cancels an active virtual queue route, cancels all active passes, or reroutes an active queue stop to a faster live venue.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          description:
+            'CANCEL_BOOKING, CANCEL_STANDBY, CANCEL_QUEUE_ROUTE, REROUTE_QUEUE_STOP, or CANCEL_ALL_PASSES.',
+        },
+        targetId: {
+          type: 'string',
+          description:
+            'Optional bookingId, standbyRequestId, flowPassId, or passCode.',
+        },
+        venueOrExperienceQuery: {
+          type: 'string',
+          description:
+            'Optional venue name/ID or equivalenceGroup to target (or the old stop to replace when action is REROUTE_QUEUE_STOP).',
+        },
+        newVenueQuery: {
+          type: 'string',
+          description:
+            'Optional replacement venue name/ID or category when action is REROUTE_QUEUE_STOP. If omitted, picks the fastest live alternative in the same category.',
+        },
+      },
+      required: ['action'],
     },
   },
   {
@@ -481,6 +795,9 @@ export async function executeAgentTool(params: {
           b.crewId === crewId &&
           (b.status === 'CONFIRMED' || b.status === 'CHECKED_IN'),
       );
+      const myFlowPasses = Object.values(state.flowPasses).filter(
+        (fp) => fp.crewId === crewId && fp.status === 'ACTIVE',
+      );
       const myStandby = Object.values(state.standbyRequests).filter(
         (r) =>
           r.crewId === crewId &&
@@ -491,25 +808,47 @@ export async function executeAgentTool(params: {
           e.status === 'PENDING' && e.hops.some((h) => h.crewId === crewId),
       );
 
+      const flowWindow = resolveCrewFlowWindow({
+        crew,
+        effectiveClockMin: state.effectiveClockMin,
+        effectiveLineup: state.effectiveLineup,
+      });
+      const scheduleDigest = computeCrewScheduleDigest(state, crew);
+
       const filteredVenues = state.venues
         .filter((v) => catFilter === 'all' || v.category === catFilter)
-        .map((v) => ({
-          id: v.id,
-          name: v.name,
-          category: v.category,
-          isLive: v.isLive,
-          serviceMode: v.serviceMode,
-          equivalenceGroup: v.equivalenceGroup ?? null,
-          capacityOrStations:
+        .map((v) => {
+          const walkFromOrigin = getWalkMinutesBetweenCoords(
+            flowWindow.originCoords,
+            v.coords,
+          );
+          const flowTiming =
             v.serviceMode === 'PARALLEL_STATIONS'
-              ? v.activeStations
-              : v.batchCapacity,
-          queuePeople: v.physicalQueue + v.virtualQueue,
-          estStayMin:
-            v.serviceMode === 'PARALLEL_STATIONS'
-              ? computeFlowStopTiming(v, crew.groupSize).totalStayMinutes
+              ? computeFlowStopTiming(v, crew.groupSize)
+              : null;
+          return {
+            id: v.id,
+            name: v.name,
+            category: v.category,
+            isLive: v.isLive,
+            serviceMode: v.serviceMode,
+            equivalenceGroup: v.equivalenceGroup ?? null,
+            capacityOrStations:
+              v.serviceMode === 'PARALLEL_STATIONS'
+                ? v.activeStations
+                : v.batchCapacity,
+            maxPartyCapacity:
+              v.serviceMode === 'PARALLEL_STATIONS' ? 20 : v.batchCapacity,
+            physicalQueue: v.physicalQueue,
+            virtualQueue: v.virtualQueue,
+            queuePeople: v.physicalQueue + v.virtualQueue,
+            walkMinutesFromCrewOrigin: walkFromOrigin,
+            estQueueWaitMin: flowTiming ? flowTiming.queueWaitMinutes : 0,
+            estStayMin: flowTiming
+              ? flowTiming.totalStayMinutes
               : v.serviceMinutes,
-        }));
+          };
+        });
 
       const upcomingSlots = venueTimetableId
         ? Object.values(state.sessions)
@@ -529,17 +868,26 @@ export async function executeAgentTool(params: {
         snapshot: state,
         payload: {
           festivalClockHHMM: state.effectiveClockHHMM,
+          festivalClockMin: state.effectiveClockMin,
           crew,
           activeBookings: myBookings,
+          activeFlowPasses: myFlowPasses,
           activeStandby: myStandby,
           pendingOffers: myPendingOffers,
+          scheduleDigest,
           lineup: state.effectiveLineup.map((s) => ({
             id: s.id,
             artistName: s.artistName,
             stage: s.stage,
+            genre: s.genre,
+            isHeadliner: Boolean(s.isHeadliner),
             startHHMM: s.startHHMM,
             endHHMM: s.endHHMM,
+            startMinutes: s.startMinutes,
+            endMinutes: s.endMinutes,
+            appliedDelayMinutes: s.appliedDelayMinutes,
             overrideNoteRo: s.overrideNoteRo,
+            temporalStatus: getSetTemporalStatus(s, state.effectiveClockMin),
           })),
           venues: filteredVenues,
           upcomingSlots,
@@ -581,10 +929,21 @@ export async function executeAgentTool(params: {
       const hasStayUntilQuery =
         typeof args.stayUntilArtistOrTimeQuery === 'string' &&
         args.stayUntilArtistOrTimeQuery.trim().length > 0;
+      const explicitClearStayUntil = args.clearStayUntil === true;
 
-      // If user explicitly updated their current zone without specifying a stay-until set/time,
-      // clear any stale boundOriginSetId/manualAvailableFromMin from a previous turn!
-      if (originAnchorId && !hasStayUntilQuery) {
+      const currentBoundSet = crew.boundOriginSetId
+        ? state.effectiveLineup.find((s) => s.id === crew.boundOriginSetId) ??
+          null
+        : null;
+      const currentEffectiveOrigin: FestivalZoneId =
+        currentBoundSet?.stage ?? crew.originAnchorId;
+      const originActuallyChanged = Boolean(
+        originAnchorId && originAnchorId !== currentEffectiveOrigin,
+      );
+
+      // Only clear boundOriginSetId / manualAvailableFromMin if the crew explicitly moved
+      // to a different zone without a new stay-until query, or requested clearStayUntil!
+      if ((originActuallyChanged && !hasStayUntilQuery) || explicitClearStayUntil) {
         boundOriginSetId = null;
         manualAvailableFromMin = null;
       }
@@ -595,7 +954,10 @@ export async function executeAgentTool(params: {
       const nextMustSeeIds = new Set<string>(
         replaceOrClearMustSee ? [] : crew.mustSeeSetIds,
       );
-      if (originAnchorId && !hasStayUntilQuery && crew.boundOriginSetId) {
+      if (
+        ((originActuallyChanged && !hasStayUntilQuery) || explicitClearStayUntil) &&
+        crew.boundOriginSetId
+      ) {
         nextMustSeeIds.delete(crew.boundOriginSetId);
       }
 
@@ -612,6 +974,7 @@ export async function executeAgentTool(params: {
             nextMustSeeIds.delete(crew.boundOriginSetId);
           }
           boundOriginSetId = matchedSet.id;
+          manualAvailableFromMin = null;
           originAnchorId = matchedSet.stage;
           nextMustSeeIds.add(matchedSet.id);
         } else if (parsedTime !== null) {
@@ -620,7 +983,7 @@ export async function executeAgentTool(params: {
           const setEndingAtTime = state.effectiveLineup.find(
             (s) =>
               s.stage === effectiveOrigin &&
-              Math.abs(s.endMinutes - parsedTime) <= 10,
+              Math.abs(s.endMinutes - parsedTime) <= 5,
           );
           if (setEndingAtTime) {
             if (
@@ -630,20 +993,48 @@ export async function executeAgentTool(params: {
               nextMustSeeIds.delete(crew.boundOriginSetId);
             }
             boundOriginSetId = setEndingAtTime.id;
+            manualAvailableFromMin = null;
             originAnchorId = setEndingAtTime.stage;
             nextMustSeeIds.add(setEndingAtTime.id);
           } else {
+            if (crew.boundOriginSetId) {
+              nextMustSeeIds.delete(crew.boundOriginSetId);
+            }
+            boundOriginSetId = null;
             manualAvailableFromMin = parsedTime;
           }
         }
       }
 
+      const unmatchedArtistQueries: string[] = [];
       if (Array.isArray(args.mustSeeArtistQueries)) {
         for (const q of args.mustSeeArtistQueries) {
-          if (typeof q !== 'string') continue;
+          if (typeof q !== 'string' || !q.trim()) continue;
           const m = matchArtistSet(q, state.effectiveLineup);
           if (m) {
             nextMustSeeIds.add(m.id);
+          } else {
+            unmatchedArtistQueries.push(q.trim());
+          }
+        }
+      }
+
+      const hasRemoveMustSee =
+        Array.isArray(args.removeMustSeeArtistQueries) &&
+        args.removeMustSeeArtistQueries.length > 0;
+      if (Array.isArray(args.removeMustSeeArtistQueries)) {
+        for (const q of args.removeMustSeeArtistQueries) {
+          if (typeof q !== 'string' || !q.trim()) continue;
+          const m = matchArtistSet(q, state.effectiveLineup);
+          if (m) {
+            nextMustSeeIds.delete(m.id);
+            const effectiveBoundNow =
+              boundOriginSetId !== undefined
+                ? boundOriginSetId
+                : crew.boundOriginSetId;
+            if (effectiveBoundNow === m.id) {
+              boundOriginSetId = null;
+            }
           }
         }
       }
@@ -651,7 +1042,9 @@ export async function executeAgentTool(params: {
       let targetNextSetId: string | null | undefined;
       if (
         Array.isArray(args.mustSeeArtistQueries) ||
+        hasRemoveMustSee ||
         replaceOrClearMustSee ||
+        explicitClearStayUntil ||
         hasStayUntilQuery ||
         originAnchorId !== undefined
       ) {
@@ -782,15 +1175,21 @@ export async function executeAgentTool(params: {
 
       state = cmdRes.snapshot;
       const updatedCrew = state.crews[crewId]!;
+      const scheduleDigest = computeCrewScheduleDigest(state, updatedCrew);
       return {
         ok: cmdRes.ok,
-        summary: `Plan actualizat (${updatedCrew.groupSize} pers., rezervă ${updatedCrew.bufferMinutes}m).`,
+        summary: `Plan actualizat (${updatedCrew.groupSize} pers., rezervă ${updatedCrew.bufferMinutes}m, ${scheduleDigest.selectedConcerts.length} concerte).`,
         snapshot: state,
         payload: {
           crew: updatedCrew,
-          mustSeeArtists: updatedCrew.mustSeeSetIds
-            .map((id) => state.effectiveLineup.find((s) => s.id === id)?.artistName)
-            .filter(Boolean),
+          mustSeeArtists: scheduleDigest.selectedConcerts.map(
+            (c) => c.artistName,
+          ),
+          mustSeeConcerts: scheduleDigest.selectedConcerts,
+          unmatchedArtistQueries,
+          overlapWarnings: scheduleDigest.overlapWarnings,
+          pastOrStartedWarnings: scheduleDigest.pastOrStartedWarnings,
+          freeWindows: scheduleDigest.freeWindows,
         },
       };
     }
@@ -1124,58 +1523,141 @@ export async function executeAgentTool(params: {
       const stopQueries = Array.isArray(args.stopQueries)
         ? args.stopQueries.filter((s): s is string => typeof s === 'string')
         : [];
+      const requestedWinIdx =
+        typeof args.windowIndex === 'number' && Number.isInteger(args.windowIndex)
+          ? args.windowIndex
+          : null;
       const flowWindow = resolveCrewFlowWindow({
         crew,
         effectiveClockMin: state.effectiveClockMin,
         effectiveLineup: state.effectiveLineup,
       });
-      const nextSet = flowWindow.nextConcertSet;
-      const nextStageCoords = nextSet
-        ? STAGE_ANCHORS[nextSet.stage].coords
-        : null;
-      const pickedVenueIds: string[] = [];
-      let cursorCoords = flowWindow.originCoords;
+      const scheduleDigest = computeCrewScheduleDigest(state, crew);
 
-      for (let i = 0; i < stopQueries.length; i++) {
-        const q = stopQueries[i];
-        const isFinalQuery = i === stopQueries.length - 1;
-        const directById = state.venues.find(
-          (v) =>
-            v.id === q && v.isLive && v.serviceMode === 'PARALLEL_STATIONS',
-        );
-        if (directById && !pickedVenueIds.includes(directById.id)) {
-          pickedVenueIds.push(directById.id);
-          cursorCoords = directById.coords;
-          continue;
+      const pickStopsAndDuration = (
+        startOriginCoords: MapCoordinate,
+        endStage: EffectiveArtistSet['stage'] | null,
+      ) => {
+        const endCoords = endStage ? STAGE_ANCHORS[endStage].coords : null;
+        const pickedIds: string[] = [];
+        let cursor = startOriginCoords;
+        let totalMinutes = 0;
+
+        for (let i = 0; i < stopQueries.length; i++) {
+          const q = stopQueries[i]!;
+          const isFinalQuery = i === stopQueries.length - 1;
+          const directById = state.venues.find(
+            (v) =>
+              v.id === q && v.isLive && v.serviceMode === 'PARALLEL_STATIONS',
+          );
+          if (directById && !pickedIds.includes(directById.id)) {
+            pickedIds.push(directById.id);
+            totalMinutes +=
+              getWalkMinutesBetweenCoords(cursor, directById.coords) +
+              computeFlowStopTiming(directById, crew.groupSize).totalStayMinutes;
+            cursor = directById.coords;
+            continue;
+          }
+          const { matchedVenues } = matchFlowVenuesOrCategory(q, state.venues);
+          const candidates = matchedVenues.filter(
+            (v) => !pickedIds.includes(v.id),
+          );
+          if (candidates.length > 0) {
+            const fastest = [...candidates].sort((a, b) => {
+              const onwardA =
+                isFinalQuery && endCoords
+                  ? getWalkMinutesBetweenCoords(a.coords, endCoords)
+                  : 0;
+              const onwardB =
+                isFinalQuery && endCoords
+                  ? getWalkMinutesBetweenCoords(b.coords, endCoords)
+                  : 0;
+              const ta =
+                getWalkMinutesBetweenCoords(cursor, a.coords) +
+                computeFlowStopTiming(a, crew.groupSize).totalStayMinutes +
+                onwardA;
+              const tb =
+                getWalkMinutesBetweenCoords(cursor, b.coords) +
+                computeFlowStopTiming(b, crew.groupSize).totalStayMinutes +
+                onwardB;
+              return ta - tb;
+            })[0]!;
+            pickedIds.push(fastest.id);
+            totalMinutes +=
+              getWalkMinutesBetweenCoords(cursor, fastest.coords) +
+              computeFlowStopTiming(fastest, crew.groupSize).totalStayMinutes;
+            cursor = fastest.coords;
+          }
         }
-        const { matchedVenues } = matchFlowVenuesOrCategory(q, state.venues);
-        const candidates = matchedVenues.filter(
-          (v) => !pickedVenueIds.includes(v.id),
+        if (pickedIds.length > 0 && endCoords) {
+          totalMinutes += getWalkMinutesBetweenCoords(cursor, endCoords);
+        }
+        return { pickedVenueIds: pickedIds, totalMinutes };
+      };
+
+      let effectiveOriginAnchorId = flowWindow.originAnchorId;
+      let departMin = flowWindow.departMin;
+      let effectiveNextStage: EffectiveArtistSet['stage'] | null =
+        flowWindow.nextConcertSet?.stage ?? null;
+      let targetArrivalMin = flowWindow.targetStageArrivalMin;
+      let usableBudgetMinutes = flowWindow.usableBudgetMinutes;
+
+      const explicitWin =
+        requestedWinIdx !== null
+          ? scheduleDigest.freeWindows.find(
+              (w) => w.windowIndex === requestedWinIdx,
+            )
+          : undefined;
+
+      let pickedResult: { pickedVenueIds: string[]; totalMinutes: number };
+      if (explicitWin) {
+        effectiveOriginAnchorId = explicitWin.fromZone;
+        departMin = explicitWin.fromMin;
+        effectiveNextStage = explicitWin.toStage;
+        targetArrivalMin = explicitWin.targetStageArrivalMin;
+        usableBudgetMinutes = explicitWin.usableBudgetMinutes;
+        pickedResult = pickStopsAndDuration(
+          getZoneAnchor(effectiveOriginAnchorId).coords,
+          effectiveNextStage,
         );
-        if (candidates.length > 0) {
-          const fastest = [...candidates].sort((a, b) => {
-            const onwardA =
-              isFinalQuery && nextStageCoords
-                ? getWalkMinutesBetweenCoords(a.coords, nextStageCoords)
-                : 0;
-            const onwardB =
-              isFinalQuery && nextStageCoords
-                ? getWalkMinutesBetweenCoords(b.coords, nextStageCoords)
-                : 0;
-            const ta =
-              getWalkMinutesBetweenCoords(cursorCoords, a.coords) +
-              computeFlowStopTiming(a, crew.groupSize).totalStayMinutes +
-              onwardA;
-            const tb =
-              getWalkMinutesBetweenCoords(cursorCoords, b.coords) +
-              computeFlowStopTiming(b, crew.groupSize).totalStayMinutes +
-              onwardB;
-            return ta - tb;
-          })[0];
-          pickedVenueIds.push(fastest.id);
-          cursorCoords = fastest.coords;
+      } else {
+        pickedResult = pickStopsAndDuration(
+          flowWindow.originCoords,
+          effectiveNextStage,
+        );
+        // If there is not enough time before an imminent first concert (no boundOriginSetId/manualAvailableFromMin),
+        // automatically anchor to the first inter-concert break where the requested stop fits!
+        if (
+          pickedResult.pickedVenueIds.length > 0 &&
+          !crew.boundOriginSetId &&
+          crew.manualAvailableFromMin === null &&
+          flowWindow.departMin === state.effectiveClockMin &&
+          usableBudgetMinutes !== null &&
+          pickedResult.totalMinutes > usableBudgetMinutes &&
+          scheduleDigest.freeWindows.length > 1
+        ) {
+          for (const altWin of scheduleDigest.freeWindows.slice(1)) {
+            const altPicked = pickStopsAndDuration(
+              getZoneAnchor(altWin.fromZone).coords,
+              altWin.toStage,
+            );
+            if (
+              altPicked.pickedVenueIds.length > 0 &&
+              altPicked.totalMinutes <= altWin.usableBudgetMinutes
+            ) {
+              effectiveOriginAnchorId = altWin.fromZone;
+              departMin = altWin.fromMin;
+              effectiveNextStage = altWin.toStage;
+              targetArrivalMin = altWin.targetStageArrivalMin;
+              usableBudgetMinutes = altWin.usableBudgetMinutes;
+              pickedResult = altPicked;
+              break;
+            }
+          }
         }
       }
+
+      const { pickedVenueIds } = pickedResult;
 
       if (pickedVenueIds.length === 0) {
         return {
@@ -1186,17 +1668,13 @@ export async function executeAgentTool(params: {
         };
       }
 
-      const targetArrivalMin = flowWindow.targetStageArrivalMin;
-      const departMin = flowWindow.departMin;
-      const usableBudgetMinutes = flowWindow.usableBudgetMinutes;
-
       const fpRes = await repository.executeCommand(
         {
           type: 'CREATE_FLOW_PASS',
           crewId,
           stopVenueIds: pickedVenueIds,
-          originAnchorId: flowWindow.originAnchorId,
-          nextStage: nextSet?.stage ?? null,
+          originAnchorId: effectiveOriginAnchorId,
+          nextStage: effectiveNextStage,
           targetArrivalMin,
           usableBudgetMinutes,
         },
@@ -1213,11 +1691,12 @@ export async function executeAgentTool(params: {
           snapshot: state,
           payload: {
             flowPass: fpRes.flowPass,
-            originAnchorId: flowWindow.originAnchorId,
+            originAnchorId: effectiveOriginAnchorId,
             departMin,
             departHHMM: formatFestivalMinutes(departMin),
             targetArrivalMin,
             usableBudgetMinutes,
+            estimatedRouteMinutes: pickedResult.totalMinutes,
           },
         };
       }
@@ -1308,6 +1787,407 @@ export async function executeAgentTool(params: {
         summary: respRes.error,
         snapshot: state,
         payload: { error: respRes.error },
+      };
+    }
+
+    case 'manage_active_passes': {
+      const rawAction = String(args.action ?? '')
+        .trim()
+        .toUpperCase();
+      const targetId =
+        typeof args.targetId === 'string' ? args.targetId.trim() : '';
+      const targetQuery =
+        typeof args.venueOrExperienceQuery === 'string'
+          ? args.venueOrExperienceQuery.trim()
+          : '';
+      const newVenueQuery =
+        typeof args.newVenueQuery === 'string'
+          ? args.newVenueQuery.trim()
+          : '';
+      const normTargetQ = normalizeText(targetQuery);
+      const targetEquiv = targetQuery
+        ? matchEquivalenceGroup(targetQuery)
+        : null;
+
+      if (rawAction === 'CANCEL_BOOKING') {
+        const myConfirmed = Object.values(state.bookings).filter(
+          (b) => b.crewId === crewId && b.status === 'CONFIRMED',
+        );
+        const match =
+          myConfirmed.find(
+            (b) =>
+              (targetId &&
+                (b.id === targetId ||
+                  b.passCode.toUpperCase() === targetId.toUpperCase())) ||
+              (normTargetQ &&
+                (b.venueId === normTargetQ ||
+                  normalizeText(b.venueName).includes(normTargetQ))) ||
+              (targetEquiv &&
+                state.sessions[b.sessionId]?.equivalenceGroup === targetEquiv),
+          ) ?? (myConfirmed.length === 1 ? myConfirmed[0] : undefined);
+
+        if (!match) {
+          return {
+            ok: false,
+            summary:
+              myConfirmed.length === 0
+                ? 'Nu ai nicio rezervare activă de anulat.'
+                : 'Specifică ce rezervare vrei să anulezi.',
+            snapshot: state,
+            payload: {
+              cancelled: false,
+              activeBookings: myConfirmed,
+              error:
+                myConfirmed.length === 0
+                  ? 'Nu există nicio rezervare activă pentru acest grup.'
+                  : 'Aveți mai multe rezervări active; specifică locația sau codul.',
+            },
+          };
+        }
+
+        const res = await repository.executeCommand(
+          {
+            type: 'CANCEL_BOOKING',
+            bookingId: match.id,
+            actorCrewId: crewId,
+          },
+          nowMs,
+        );
+        state = res.snapshot;
+        return {
+          ok: res.ok,
+          summary: res.ok
+            ? `Rezervarea la ${match.venueName} (${match.passCode}) a fost anulată.`
+            : res.error,
+          snapshot: state,
+          payload: res.ok
+            ? {
+                cancelled: true,
+                cancelledBookingId: match.id,
+                venueName: match.venueName,
+                passCode: match.passCode,
+              }
+            : { cancelled: false, error: res.error },
+        };
+      }
+
+      if (rawAction === 'CANCEL_STANDBY') {
+        const myStandbys = Object.values(state.standbyRequests).filter(
+          (r) =>
+            r.crewId === crewId &&
+            (r.status === 'WAITING' || r.status === 'OFFER_PENDING'),
+        );
+        const match =
+          myStandbys.find(
+            (r) =>
+              (targetId && r.id === targetId) ||
+              (targetEquiv && r.equivalenceGroup === targetEquiv) ||
+              (normTargetQ && r.equivalenceGroup.includes(normTargetQ)),
+          ) ?? (myStandbys.length === 1 ? myStandbys[0] : undefined);
+
+        if (!match) {
+          return {
+            ok: false,
+            summary: 'Nu ai nicio cerere de așteptare activă.',
+            snapshot: state,
+            payload: {
+              cancelled: false,
+              error: 'Nu există nicio cerere de așteptare activă.',
+            },
+          };
+        }
+
+        const res = await repository.executeCommand(
+          {
+            type: 'CANCEL_STANDBY',
+            standbyRequestId: match.id,
+            actorCrewId: crewId,
+          },
+          nowMs,
+        );
+        state = res.snapshot;
+        return {
+          ok: res.ok,
+          summary: res.ok
+            ? `Așteptarea pentru ${match.equivalenceGroup} a fost anulată.`
+            : res.error,
+          snapshot: state,
+          payload: res.ok
+            ? {
+                cancelled: true,
+                cancelledStandbyId: match.id,
+                equivalenceGroup: match.equivalenceGroup,
+              }
+            : { cancelled: false, error: res.error },
+        };
+      }
+
+      if (rawAction === 'CANCEL_QUEUE_ROUTE') {
+        const myActiveFlows = Object.values(state.flowPasses).filter(
+          (fp) => fp.crewId === crewId && fp.status === 'ACTIVE',
+        );
+        const match =
+          myActiveFlows.find(
+            (fp) =>
+              targetId &&
+              (fp.id === targetId ||
+                fp.passCode.toUpperCase() === targetId.toUpperCase()),
+          ) ?? myActiveFlows[0];
+
+        if (!match) {
+          return {
+            ok: false,
+            summary: 'Nu ai niciun traseu de coadă activ.',
+            snapshot: state,
+            payload: {
+              cancelled: false,
+              error: 'Nu există niciun traseu de coadă activ.',
+            },
+          };
+        }
+
+        const res = await repository.executeCommand(
+          {
+            type: 'CANCEL_FLOW_PASS',
+            flowPassId: match.id,
+            actorCrewId: crewId,
+          },
+          nowMs,
+        );
+        state = res.snapshot;
+        return {
+          ok: res.ok,
+          summary: res.ok
+            ? `Traseul de coadă (${match.passCode}) a fost anulat.`
+            : res.error,
+          snapshot: state,
+          payload: res.ok
+            ? {
+                cancelled: true,
+                cancelledFlowPassId: match.id,
+                passCode: match.passCode,
+              }
+            : { cancelled: false, error: res.error },
+        };
+      }
+
+      if (rawAction === 'CANCEL_ALL_PASSES') {
+        const cancelledItems: string[] = [];
+        for (const fp of Object.values(state.flowPasses)) {
+          if (fp.crewId === crewId && fp.status === 'ACTIVE') {
+            const r = await repository.executeCommand(
+              {
+                type: 'CANCEL_FLOW_PASS',
+                flowPassId: fp.id,
+                actorCrewId: crewId,
+              },
+              nowMs,
+            );
+            state = r.snapshot;
+            if (r.ok) cancelledItems.push(`traseu ${fp.passCode}`);
+          }
+        }
+        for (const bk of Object.values(state.bookings)) {
+          if (bk.crewId === crewId && bk.status === 'CONFIRMED') {
+            const r = await repository.executeCommand(
+              {
+                type: 'CANCEL_BOOKING',
+                bookingId: bk.id,
+                actorCrewId: crewId,
+              },
+              nowMs,
+            );
+            state = r.snapshot;
+            if (r.ok)
+              cancelledItems.push(`${bk.venueName} (${bk.passCode})`);
+          }
+        }
+        for (const stb of Object.values(state.standbyRequests)) {
+          if (
+            stb.crewId === crewId &&
+            (stb.status === 'WAITING' || stb.status === 'OFFER_PENDING')
+          ) {
+            const r = await repository.executeCommand(
+              {
+                type: 'CANCEL_STANDBY',
+                standbyRequestId: stb.id,
+                actorCrewId: crewId,
+              },
+              nowMs,
+            );
+            state = r.snapshot;
+            if (r.ok)
+              cancelledItems.push(`așteptare ${stb.equivalenceGroup}`);
+          }
+        }
+        return {
+          ok: true,
+          summary:
+            cancelledItems.length > 0
+              ? `Anulate: ${cancelledItems.join(', ')}.`
+              : 'Nu aveai bilete sau trasee active.',
+          snapshot: state,
+          payload: {
+            cancelled: cancelledItems.length > 0,
+            cancelledItems,
+          },
+        };
+      }
+
+      if (rawAction === 'REROUTE_QUEUE_STOP') {
+        const activeFp = Object.values(state.flowPasses).find(
+          (fp) =>
+            fp.crewId === crewId &&
+            fp.status === 'ACTIVE' &&
+            (!targetId ||
+              fp.id === targetId ||
+              fp.passCode.toUpperCase() === targetId.toUpperCase()),
+        );
+        if (!activeFp) {
+          return {
+            ok: false,
+            summary: 'Nu există un traseu de coadă activ pentru rerutare.',
+            snapshot: state,
+            payload: {
+              rerouted: false,
+              error: 'Nu aveți un traseu de coadă activ.',
+            },
+          };
+        }
+
+        const enRouteStops = activeFp.stops.filter(
+          (s) => s.status === 'EN_ROUTE',
+        );
+        const oldStop =
+          enRouteStops.find(
+            (s) =>
+              normTargetQ &&
+              (s.venueId === normTargetQ ||
+                normalizeText(s.venueName).includes(normTargetQ)),
+          ) ?? enRouteStops[0];
+
+        if (!oldStop) {
+          return {
+            ok: false,
+            summary: 'Toate opririle din traseu au fost deja parcurse.',
+            snapshot: state,
+            payload: {
+              rerouted: false,
+              error: 'Nu mai există opriri EN_ROUTE pe traseul actual.',
+            },
+          };
+        }
+
+        const oldVenue = state.venues.find((v) => v.id === oldStop.venueId);
+        const existingVenueIds = new Set(activeFp.stops.map((s) => s.venueId));
+        const flowWindow = resolveCrewFlowWindow({
+          crew,
+          effectiveClockMin: state.effectiveClockMin,
+          effectiveLineup: state.effectiveLineup,
+        });
+
+        let candidateReplacement: LiveVenue | undefined;
+        if (newVenueQuery) {
+          const direct = state.venues.find(
+            (v) =>
+              v.isLive &&
+              v.serviceMode === 'PARALLEL_STATIONS' &&
+              v.id !== oldStop.venueId &&
+              (v.id === newVenueQuery ||
+                normalizeText(v.name).includes(normalizeText(newVenueQuery))),
+          );
+          if (direct) {
+            candidateReplacement = direct;
+          } else {
+            const { matchedVenues } = matchFlowVenuesOrCategory(
+              newVenueQuery,
+              state.venues,
+            );
+            candidateReplacement = matchedVenues.find(
+              (v) => v.id !== oldStop.venueId && !existingVenueIds.has(v.id),
+            );
+          }
+        }
+
+        if (!candidateReplacement && oldVenue) {
+          const sameCategoryAlts = state.venues.filter(
+            (v) =>
+              v.isLive &&
+              v.serviceMode === 'PARALLEL_STATIONS' &&
+              v.category === oldVenue.category &&
+              v.id !== oldVenue.id &&
+              !existingVenueIds.has(v.id),
+          );
+          candidateReplacement = [...sameCategoryAlts].sort((a, b) => {
+            const ta =
+              getWalkMinutesBetweenCoords(flowWindow.originCoords, a.coords) +
+              computeFlowStopTiming(a, crew.groupSize).totalStayMinutes;
+            const tb =
+              getWalkMinutesBetweenCoords(flowWindow.originCoords, b.coords) +
+              computeFlowStopTiming(b, crew.groupSize).totalStayMinutes;
+            return ta - tb;
+          })[0];
+        }
+
+        if (!candidateReplacement) {
+          return {
+            ok: false,
+            summary: 'Nu am găsit o locație alternativă activă pentru schimbare.',
+            snapshot: state,
+            payload: {
+              rerouted: false,
+              error: 'Nu există o alternativă activă disponibilă.',
+            },
+          };
+        }
+
+        const rrRes = await repository.executeCommand(
+          {
+            type: 'REROUTE_FLOW_PASS',
+            flowPassId: activeFp.id,
+            actorCrewId: crewId,
+            oldVenueId: oldStop.venueId,
+            newVenueId: candidateReplacement.id,
+          },
+          nowMs,
+        );
+        state = rrRes.snapshot;
+        if (rrRes.ok && rrRes.flowPass) {
+          uiDirectives.activeTab = 'map';
+          uiDirectives.focusVenueIds = rrRes.flowPass.stops.map(
+            (s) => s.venueId,
+          );
+          return {
+            ok: true,
+            summary: `Traseu rerutat pe ${candidateReplacement.name} (${rrRes.flowPass.passCode}).`,
+            snapshot: state,
+            payload: {
+              rerouted: true,
+              oldVenueName: oldStop.venueName,
+              newVenueName: candidateReplacement.name,
+              flowPass: rrRes.flowPass,
+            },
+          };
+        }
+        return {
+          ok: false,
+          summary: rrRes.ok ? 'Eroare la rerutare.' : rrRes.error,
+          snapshot: state,
+          payload: {
+            rerouted: false,
+            error: rrRes.ok ? 'Eroare la rerutare.' : rrRes.error,
+          },
+        };
+      }
+
+      return {
+        ok: false,
+        summary: `Acțiune necunoscută în manage_active_passes: ${rawAction}`,
+        snapshot: state,
+        payload: {
+          error:
+            'Acțiunea trebuie să fie CANCEL_BOOKING, CANCEL_STANDBY, CANCEL_QUEUE_ROUTE, REROUTE_QUEUE_STOP sau CANCEL_ALL_PASSES.',
+        },
       };
     }
 
