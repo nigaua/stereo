@@ -1,3 +1,4 @@
+import { previewTurn } from './src/core/agent/preview';
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -287,6 +288,10 @@ export function createLiveVenuesMiddleware(options?: {
             if (!crewId) {
               sendJson(res, 400, { error: 'Lipsește `crewId`.' });
               return;
+            }
+            if(body.mode==='preview'){
+              const preview=await previewTurn(festivalRepo,crewId,body);
+              sendJson(res,200,preview);return;
             }
             const turn = await runFestivalAgentTurn({
               repository: festivalRepo,

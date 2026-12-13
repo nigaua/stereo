@@ -75,6 +75,7 @@ export interface FestivalMap3DViewProps {
   activeCategory: VenueCategoryFilter | null;
   startPoint: MapAnchorPoint;
   chainedStops: LiveVenue[];
+  alternativeStops?: LiveVenue[];
   previewVenueId: string | null;
   cameraFocusVenueId?: string | null;
   routeConfirmed: boolean;
@@ -109,6 +110,7 @@ export function FestivalMap3DView({
   activeCategory,
   startPoint,
   chainedStops,
+  alternativeStops,
   previewVenueId,
   cameraFocusVenueId = null,
   routeConfirmed,
@@ -679,7 +681,9 @@ export function FestivalMap3DView({
       const handle = ctrl.models.venueHandles.get(venue.id);
       if (!handle) continue;
       const isChained = stopIndexById.has(venue.id);
-      const isPreview = previewVenueId === venue.id;
+      const isPreview =
+        previewVenueId === venue.id ||
+        Boolean(alternativeStops?.some((v) => v.id === venue.id) && !stopIndexById.has(venue.id));
       const matchesCategory =
         activeCategory === null || activeCategory === 'all' || venue.category === activeCategory;
       const isDimmed = !isChained && (!venue.isLive || (activeCategory !== null && !matchesCategory));
@@ -704,8 +708,26 @@ export function FestivalMap3DView({
     // Move 3D pulsing start beacon to current startPoint
     ctrl.startMarkerGroup.position.copy(coordsToWorld(startPoint.coords, 0));
     ctrl.requestRender();
-  }, [allVenues, activeCategory, previewVenueId, stopIndexById, startPoint, windowContext?.toStage]);
+  }, [
+    allVenues,
+    activeCategory,
+    previewVenueId,
+    stopIndexById,
+    startPoint,
+    windowContext?.toStage,
+    alternativeStops,
+  ]);
 
+  // Incoming queue snapshots recreate venue objects. A stable path keeps the draw animation running.
+  const pathSignature = JSON.stringify([
+    startPoint.coords,
+    chainedStops.map((s) => s.coords),
+    alternativeStops?.map((s) => s.coords),
+    previewVenue?.coords,
+    previewOption?.fitsInBudget,
+    nextStageAnchor?.coords,
+    routeConfirmed,
+  ]);
   // Rebuild elevated 3D animated route ribbons whenever stops/preview/onward target change
   useEffect(() => {
     const ctrl = controllerRef.current;
@@ -786,13 +808,24 @@ export function FestivalMap3DView({
     const lastChainedCoords =
       chainedStops.length > 0 ? chainedStops[chainedStops.length - 1].coords : startPoint.coords;
 
+    if (alternativeStops) {
+      let point = startPoint.coords;
+      for (const end of [
+        ...alternativeStops.map((stop) => stop.coords),
+        ...(nextStageAnchor ? [nextStageAnchor.coords] : []),
+      ]) {
+        if (point.x !== end.x || point.y !== end.y)
+          addAnimatedRouteRibbon(point, end, '#9b5bff', '#e1baff', 0.32, 1.48, true);
+        point = end;
+      }
+    }
     // 2. Preview candidate segment
     if (previewVenue) {
       const infeasible = Boolean(previewOption && !previewOption.fitsInBudget);
       addAnimatedRouteRibbon(
         lastChainedCoords,
         previewVenue.coords,
-        infeasible ? '#FF5A1F' : '#ff7128',
+        routeConfirmed ? '#1F9A3B' : infeasible ? '#FF5A1F' : '#ff7128',
         infeasible ? '#FFD9C9' : '#FFD1E3',
         0.28,
         0.66,
@@ -812,7 +845,7 @@ export function FestivalMap3DView({
       addAnimatedRouteRibbon(
         finalEndpoint,
         nextStageAnchor.coords,
-        infeasible ? '#FF5A1F' : '#ff7128',
+        routeConfirmed ? '#1F9A3B' : infeasible ? '#FF5A1F' : '#ff7128',
         infeasible ? '#FFD9C9' : '#C8F2D2',
         0.22,
         0.88,
@@ -821,7 +854,7 @@ export function FestivalMap3DView({
     }
 
     ctrl.requestRender();
-  }, [startPoint.coords, chainedStops, previewVenue, previewOption, nextStageAnchor, routeConfirmed]);
+  }, [pathSignature]);
 
   const viewFrom = useCallback((fromAbove: boolean, focus?: THREE.Vector3) => {
     const ctrl = controllerRef.current;
@@ -996,7 +1029,11 @@ export function FestivalMap3DView({
               const ranked = rankedById.get(venue.id);
               const stopNumber = stopIndexById.get(venue.id);
               const isChained = stopNumber !== undefined;
-              const isPreview = previewVenueId === venue.id;
+              const isPreview =
+                previewVenueId === venue.id ||
+                Boolean(
+                  alternativeStops?.some((v) => v.id === venue.id) && !stopIndexById.has(venue.id),
+                );
               const isHovered = hoveredVenueId === venue.id;
 
               const showRankedPill =
@@ -1019,6 +1056,15 @@ export function FestivalMap3DView({
                   }}
                   type="button"
                   id={`map-venue-pin-${venue.id}`}
+                  data-comparison={
+                    alternativeStops
+                      ? isChained
+                        ? 'current'
+                        : isPreview
+                          ? 'alternative'
+                          : undefined
+                      : undefined
+                  }
                   data-focused={isPreview || isChained}
                   aria-label={`${venue.name}${venue.isLive ? ' (Live)' : ' (Fără date)'}`}
                   disabled={!venue.isLive && !isChained}

@@ -1,13 +1,14 @@
+import { ChoicePanel, type Guide } from './NowPlan';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Send, Sparkles, X } from 'lucide-react';
 import type { AgentUiDirectives } from '@/core/agent/agentTools';
 import {
+  confirmReroute,
   computeQueueRerouteAlerts,
   type QueueRerouteAlert,
 } from '@/components/FanQuickNotificationsAndPasses';
 import {
-  sendFestivalAgentTurn,
   sendFestivalCommand,
   useFestivalStore,
   type ClientAgentTurnResult,
@@ -176,13 +177,20 @@ const QUICK_SUGGESTIONS = [
 ] as const;
 
 export interface FanPlannerSheetProps {
+  guide: Guide;
   crewId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onUiDirectives: (directives: AgentUiDirectives) => void;
 }
 
-export function FanPlannerSheet({ crewId, open, onOpenChange, onUiDirectives }: FanPlannerSheetProps) {
+export function FanPlannerSheet({
+  guide,
+  crewId,
+  open,
+  onOpenChange,
+  onUiDirectives,
+}: FanPlannerSheetProps) {
   const motionKit = useBrandMotion();
   const { snapshot, myCrew, myFlowPasses, myPendingEscrows } = useFestivalStore(crewId);
 
@@ -200,10 +208,10 @@ export function FanPlannerSheet({ crewId, open, onOpenChange, onUiDirectives }: 
   const dismissedReroutes = dismissedReroutesByCrewId[crewId] ?? [];
   const queueReroutes = useMemo(
     () =>
-      computeQueueRerouteAlerts(myFlowPasses, snapshot.venues).filter(
+      computeQueueRerouteAlerts(myFlowPasses, snapshot.venues, snapshot).filter(
         (a) => !dismissedReroutes.includes(`${a.flowPassId}:${a.newVenue.id}`),
       ),
-    [myFlowPasses, snapshot.venues, dismissedReroutes],
+    [myFlowPasses, snapshot, dismissedReroutes],
   );
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const latestCrewIdRef = useRef(crewId);
@@ -261,13 +269,7 @@ export function FanPlannerSheet({ crewId, open, onOpenChange, onUiDirectives }: 
     const targetCrewId = crewId;
     setOfferBusyId(`rr:${alert.flowPassId}`);
     try {
-      const res = await sendFestivalCommand({
-        type: 'REROUTE_FLOW_PASS',
-        flowPassId: alert.flowPassId,
-        actorCrewId: targetCrewId,
-        oldVenueId: alert.oldVenue.id,
-        newVenueId: alert.newVenue.id,
-      });
+      const res = await confirmReroute(alert, targetCrewId);
       if (res.ok && targetCrewId === latestCrewIdRef.current) {
         setSheetOfferFeedback(`Traseu actualizat pe ${alert.newVenue.name}!`);
       }
@@ -283,7 +285,7 @@ export function FanPlannerSheet({ crewId, open, onOpenChange, onUiDirectives }: 
   const submitPrompt = async (promptText: string) => {
     const trimmed = promptText.trim();
     const targetCrewId = crewId;
-    if (!trimmed || sendingByCrewId[targetCrewId]) return;
+    if (!trimmed || guide.pending || sendingByCrewId[targetCrewId]) return;
 
     const userMsg: ChatMessage = {
       id: `u_${Date.now()}`,
@@ -296,24 +298,14 @@ export function FanPlannerSheet({ crewId, open, onOpenChange, onUiDirectives }: 
     if (!open) onOpenChange(true);
 
     try {
-      const turn = await sendFestivalAgentTurn({
-        crewId: targetCrewId,
-        message: trimmed,
-      });
-
-      const actions = deriveAssistantReplyActions(turn, targetCrewId);
+      const reply = await guide.ask(trimmed);
       setMessagesByCrewId((prev) =>
         appendCrewScopedMessage(prev, targetCrewId, {
-          id: `a_${Date.now()}`,
+          id: 'a_' + Date.now(),
           role: 'assistant',
-          text: turn.replyText,
-          actions: actions.length > 0 ? actions : undefined,
+          text: reply,
         }),
       );
-
-      if (turn.uiDirectives && targetCrewId === latestCrewIdRef.current) {
-        onUiDirectives(turn.uiDirectives);
-      }
     } catch (err) {
       setMessagesByCrewId((prev) =>
         appendCrewScopedMessage(prev, targetCrewId, {
@@ -373,7 +365,7 @@ export function FanPlannerSheet({ crewId, open, onOpenChange, onUiDirectives }: 
                       ) : null}
                     </div>
                     <p className="truncate text-[12px] font-semibold text-ink-2">
-                      {snapshot.opsConfig.geminiConfigured
+                      {(guide.model ? guide.model !== 'local' : snapshot.opsConfig.geminiConfigured)
                         ? 'Traseu și rezervări pentru grup'
                         : 'Mod local · pentru grupul tău'}
                     </p>
@@ -572,25 +564,43 @@ export function FanPlannerSheet({ crewId, open, onOpenChange, onUiDirectives }: 
                   </div>
                 ) : null}
 
-                {/* Quick 1-tap example pills */}
-                <div className="pt-1">
-                  <p className="mb-1.5 text-[11px] font-extrabold tracking-[0.06em] text-ink-3 uppercase">
-                    Încearcă o întrebare
-                  </p>
-                  <div className="flex flex-col gap-1.5">
-                    {QUICK_SUGGESTIONS.map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        disabled={sending}
-                        onClick={() => void submitPrompt(s)}
-                        className="rounded-[10px] border-[1.5px] border-ink/35 bg-paper px-3 py-2 text-left text-[12px] leading-snug font-bold text-ink transition-colors hover:border-ink hover:bg-pink-soft disabled:opacity-50 cursor-pointer"
-                      >
-                        „{s}”
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                {!sending && (guide.asked || guide.notice) && (
+                  <ChoicePanel
+                    g={guide}
+                    showMap={(id) => {
+                      onOpenChange(false);
+                      onUiDirectives({ activeTab: 'map', focusVenueIds: [id] });
+                    }}
+                    tickets={() => {
+                      onOpenChange(false);
+                      onUiDirectives({ openPassesDrawer: true });
+                    }}
+                  />
+                )}
+                {!sending && !guide.asked && (
+                  <>
+                    {' '}
+                    {/* Quick 1-tap example pills */}
+                    <div className="pt-1">
+                      <p className="mb-1.5 text-[11px] font-extrabold tracking-[0.06em] text-ink-3 uppercase">
+                        Încearcă o întrebare
+                      </p>
+                      <div className="flex flex-col gap-1.5">
+                        {QUICK_SUGGESTIONS.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            disabled={sending}
+                            onClick={() => void submitPrompt(s)}
+                            className="rounded-[10px] border-[1.5px] border-ink/35 bg-paper px-3 py-2 text-left text-[12px] leading-snug font-bold text-ink transition-colors hover:border-ink hover:bg-pink-soft disabled:opacity-50 cursor-pointer"
+                          >
+                            „{s}”
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
                 <div ref={scrollEndRef} />
               </div>
 

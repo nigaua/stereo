@@ -32,3 +32,4 @@ createRoot(rootElement).render(
     <App />
   </StrictMode>,
 );
+import '@/guided.css';

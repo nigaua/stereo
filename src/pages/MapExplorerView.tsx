@@ -1,3 +1,4 @@
+import { computeQueueRerouteAlerts } from '@/components/FanQuickNotificationsAndPasses';
 import { useRef, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -124,9 +125,13 @@ export function MapExplorerView({
     if (windowContext) return windowContext;
     const toStage = activeConfirmedFlowPass?.nextStage ?? crewFlowWindow.nextConcertSet?.stage ?? null;
     const targetArrivalMinutes =
-      activeConfirmedFlowPass?.targetArrivalMin ?? crewFlowWindow.targetStageArrivalMin;
+      (crewFlowWindow.nextConcertSet?.stage === toStage
+        ? crewFlowWindow.targetStageArrivalMin
+        : activeConfirmedFlowPass?.targetArrivalMin) ?? null;
     const usableBudgetMinutes =
-      activeConfirmedFlowPass?.usableBudgetMinutes ?? crewFlowWindow.usableBudgetMinutes;
+      (crewFlowWindow.nextConcertSet?.stage === toStage
+        ? crewFlowWindow.usableBudgetMinutes
+        : activeConfirmedFlowPass?.usableBudgetMinutes) ?? null;
 
     if (!toStage || targetArrivalMinutes === null || usableBudgetMinutes === null) {
       return null;
@@ -232,6 +237,15 @@ export function MapExplorerView({
     return out;
   }, [venues, chainedStops, myBookings]);
 
+  const comparison = useMemo(() => {
+    if (!initialFocusVenueId || !activeConfirmedFlowPass) return;
+    const alert = computeQueueRerouteAlerts([activeConfirmedFlowPass], venues, snapshot).find(
+      (a) => a.newVenue.id === initialFocusVenueId,
+    );
+    return alert
+      ? mapRouteStops.map((v) => (v.id === alert.oldVenue.id ? alert.newVenue : v))
+      : undefined;
+  }, [initialFocusVenueId, activeConfirmedFlowPass, venues, snapshot, mapRouteStops]);
   const effectiveGroupSize = activeConfirmedFlowPass?.partySize ?? groupSize;
 
   const chainSummary = useMemo(
@@ -472,8 +486,9 @@ export function MapExplorerView({
           activeCategory={showRankings ? effectiveCategory : null}
           startPoint={initialOrigin}
           chainedStops={mapRouteStops}
-          previewVenueId={activeConfirmedFlowPass ? cameraFocusVenueId : previewVenueId}
-          cameraFocusVenueId={cameraFocusVenueId}
+          alternativeStops={comparison}
+          previewVenueId={activeConfirmedFlowPass ? null : previewVenueId}
+          cameraFocusVenueId={comparison ? null : cameraFocusVenueId}
           routeConfirmed={Boolean(activeConfirmedFlowPass) || myBookings.length > 0}
           windowContext={effectiveWindowContext}
           onSelectVenue={handleSelectFromMap}

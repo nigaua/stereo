@@ -143,7 +143,7 @@ export function matchEquivalenceGroup(query: string): string | null {
   ) {
     return 'video-booth';
   }
-  if (q.includes('vr') || q.includes('laser') || q.includes('arena')) {
+  if (/\bvr\b/.test(q) || q.includes('laser') || q.includes('arena')) {
     return 'vr-arena';
   }
   if (

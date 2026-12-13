@@ -1,3 +1,4 @@
+import { previewTurn } from '../src/core/agent/preview.js';
 import {
   resolveGeminiApiKey,
   runFestivalAgentTurn,
@@ -42,6 +43,10 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const repository = getServerFestivalRepository();
+    if(body.mode==='preview'){
+      const preview=await previewTurn(repository,crewId,body);
+      return jsonResponse(200,preview);
+    }
     const turn = await runFestivalAgentTurn({
       repository,
       crewId,

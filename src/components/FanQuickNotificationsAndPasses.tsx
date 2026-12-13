@@ -10,7 +10,7 @@ import {
   STAGE_ANCHORS,
   type LiveVenue,
 } from '@/data/mockVenues';
-import { computeFlowStopTiming } from '@/core/solver/feasibility';
+import { resolveCrewFlowWindow, computeFlowStopTiming } from '@/core/solver/feasibility';
 import type {
   BookingPass,
   FestivalStateSnapshot,
@@ -42,6 +42,7 @@ export interface QueueRerouteAlert {
 export function computeQueueRerouteAlerts(
   flowPasses: readonly FlowQueuePass[],
   venues: readonly LiveVenue[],
+  snapshot?: FestivalStateSnapshot,
 ): QueueRerouteAlert[] {
   const byId = new Map(venues.map((v) => [v.id, v]));
   const alerts: QueueRerouteAlert[] = [];
@@ -51,7 +52,25 @@ export function computeQueueRerouteAlerts(
     const enRoute = fp.stops.filter((s) => s.status === 'EN_ROUTE');
     if (enRoute.length === 0) continue;
 
-    const startCoords = getZoneAnchor(fp.originAnchorId).coords;
+    const last = fp.stops.filter((s) => s.status === 'CHECKED_IN').at(-1);
+    const startCoords =
+      (last && byId.get(last.venueId)?.coords) || getZoneAnchor(fp.originAnchorId).coords;
+    const crew = snapshot?.crews[fp.crewId];
+    const latest =
+      crew && snapshot
+        ? resolveCrewFlowWindow({
+            crew,
+            effectiveClockMin: snapshot.effectiveClockMin,
+            effectiveLineup: snapshot.effectiveLineup,
+          })
+        : null;
+    const available =
+      latest?.nextConcertSet?.stage === fp.nextStage
+        ? latest.usableBudgetMinutes
+        : fp.targetArrivalMin != null && snapshot
+          ? fp.targetArrivalMin - snapshot.effectiveClockMin
+          : fp.usableBudgetMinutes;
+
     const nextStageCoords = fp.nextStage ? STAGE_ANCHORS[fp.nextStage].coords : null;
 
     const calcTotal = (list: readonly LiveVenue[]): number => {
@@ -81,15 +100,15 @@ export function computeQueueRerouteAlerts(
     if (currentVenues.length === 0) continue;
 
     const currentTotal = calcTotal(currentVenues);
-    const exceedsBudget = fp.usableBudgetMinutes !== null && currentTotal > fp.usableBudgetMinutes;
+    const exceedsBudget = available !== null && currentTotal > available;
     const highQueueWait = currentVenues.some(
       (v) => computeFlowStopTiming(v, fp.partySize).queueWaitMinutes >= 9,
     );
-    if (!exceedsBudget && !highQueueWait) continue;
+    if (!exceedsBudget && !highQueueWait && currentVenues.every((v) => v.isLive)) continue;
 
     const inRouteIds = new Set(fp.stops.map((s) => s.venueId));
     let best: QueueRerouteAlert | null = null;
-    let bestSaved = 5; // Only bother notifying if saving > 5 minutes!
+    let bestSaved = exceedsBudget ? 0 : 5;
 
     for (let i = 0; i < currentVenues.length; i++) {
       const oldV = currentVenues[i];
@@ -102,7 +121,9 @@ export function computeQueueRerouteAlerts(
       );
       for (const alt of alts) {
         const swapped = currentVenues.map((v, idx) => (idx === i ? alt : v));
-        const saved = currentTotal - calcTotal(swapped);
+        const alternativeTime = calcTotal(swapped);
+        if (available !== null && alternativeTime > available) continue;
+        const saved = currentTotal - alternativeTime;
         if (saved > bestSaved) {
           bestSaved = saved;
           best = {
@@ -122,6 +143,27 @@ export function computeQueueRerouteAlerts(
   return alerts;
 }
 
+export async function confirmReroute(alert: QueueRerouteAlert, crewId: string) {
+  const res = await fetch('/api/festival', { cache: 'no-store' });
+  if (!res.ok) throw Error('Nu am putut verifica ruta.');
+  const snapshot: FestivalStateSnapshot = await res.json();
+  const fp = snapshot.flowPasses[alert.flowPassId];
+  if (
+    !fp ||
+    fp.crewId !== crewId ||
+    !computeQueueRerouteAlerts([fp], snapshot.venues, snapshot).some(
+      (a) => a.newVenue.id === alert.newVenue.id && a.oldVenue.id === alert.oldVenue.id,
+    )
+  )
+    throw Error('Condițiile s-au schimbat. Verifică ruta curentă.');
+  return sendFestivalCommand({
+    type: 'REROUTE_FLOW_PASS',
+    flowPassId: fp.id,
+    actorCrewId: crewId,
+    oldVenueId: alert.oldVenue.id,
+    newVenueId: alert.newVenue.id,
+  });
+}
 export function FanPassesHeaderButton({
   totalCount,
   hasPendingOffer,
@@ -170,6 +212,8 @@ export interface FanQuickNotificationsAndPassesProps {
   myPendingEscrows: readonly SwapEscrow[];
   drawerOpen: boolean;
   onCloseDrawer: () => void;
+  onEndComparison: () => void;
+  comparing?: string;
   onExplore: () => void;
   onFocusVenueOnMap: (venueId: string) => void;
 }
@@ -183,6 +227,8 @@ export function FanQuickNotificationsAndPasses({
   myPendingEscrows,
   drawerOpen,
   onCloseDrawer,
+  onEndComparison,
+  comparing,
   onExplore,
   onFocusVenueOnMap,
 }: FanQuickNotificationsAndPassesProps) {
@@ -208,10 +254,10 @@ export function FanQuickNotificationsAndPasses({
 
   const queueReroutes = useMemo(
     () =>
-      computeQueueRerouteAlerts(myFlowPasses, snapshot.venues).filter(
+      computeQueueRerouteAlerts(myFlowPasses, snapshot.venues, snapshot).filter(
         (a) => !dismissedReroutes.includes(`${a.flowPassId}:${a.newVenue.id}`),
       ),
-    [myFlowPasses, snapshot.venues, dismissedReroutes],
+    [myFlowPasses, snapshot, dismissedReroutes],
   );
 
   const handleOfferDecision = async (escrowId: string, decision: 'ACCEPT' | 'DECLINE') => {
@@ -238,14 +284,9 @@ export function FanQuickNotificationsAndPasses({
     if (busyKey) return;
     setBusyKey(`rr:${alert.flowPassId}`);
     try {
-      const res = await sendFestivalCommand({
-        type: 'REROUTE_FLOW_PASS',
-        flowPassId: alert.flowPassId,
-        actorCrewId: crewId,
-        oldVenueId: alert.oldVenue.id,
-        newVenueId: alert.newVenue.id,
-      });
+      const res = await confirmReroute(alert, crewId);
       if (res.ok) {
+        onEndComparison();
         setQuickFeedback(`Traseu actualizat pe ${alert.newVenue.name}!`);
       }
     } catch (err) {
@@ -398,6 +439,7 @@ export function FanQuickNotificationsAndPasses({
               initial={motionKit.reduced ? { opacity: 0 } : { opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
+              data-comparing={comparing === alert.newVenue.id}
               className="sticker bg-pink-soft p-3.5 text-ink"
             >
               <div className="flex items-start gap-2.5">
@@ -406,18 +448,25 @@ export function FanQuickNotificationsAndPasses({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-[14px] leading-snug font-extrabold">
-                    Coadă mare la {alert.oldVenue.name}
+                    Schimbare pe traseu · {alert.oldVenue.name}
                   </p>
                   <p className="mt-0.5 text-[13px] font-semibold text-ink-2">
                     Schimbi pe <strong className="text-ink">{alert.newVenue.name}</strong> și câștigi ~
                     {alert.minutesSaved} min?
-                    <button
-                      type="button"
-                      className="block underline mt-2"
-                      onClick={() => onFocusVenueOnMap(alert.newVenue.id)}
-                    >
-                      Vezi alternativa pe hartă ↗
-                    </button>
+                    {comparing === alert.newVenue.id ? (
+                      <span className="compare-legend">
+                        <span>● Ruta ta</span>
+                        <span>● Alternativa</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="block underline mt-2"
+                        onClick={() => onFocusVenueOnMap(alert.newVenue.id)}
+                      >
+                        Compară pe hartă ↗
+                      </button>
+                    )}
                   </p>
                 </div>
               </div>
@@ -428,13 +477,17 @@ export function FanQuickNotificationsAndPasses({
                   onClick={() => void handleRerouteQueue(alert)}
                   className="road-sign sign-green inline-flex min-h-[44px] items-center justify-center px-3 text-[13px] font-extrabold cursor-pointer active:scale-95"
                 >
-                  Schimbă rapid
+                  Acceptă ruta
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setDismissedReroutes((prev) => [...prev, `${alert.flowPassId}:${alert.newVenue.id}`])
-                  }
+                  onClick={() => {
+                    onEndComparison();
+                    setDismissedReroutes((prev) => [
+                      ...prev,
+                      `${alert.flowPassId}:${alert.newVenue.id}`,
+                    ]);
+                  }}
                   className="road-sign sign-paper inline-flex min-h-[44px] items-center justify-center px-3 text-[13px] font-extrabold cursor-pointer active:scale-95"
                 >
                   Păstrează

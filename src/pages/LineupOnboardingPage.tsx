@@ -1,3 +1,4 @@
+import { NowPlan, useGuide } from '@/components/NowPlan';
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Sparkles,
@@ -147,6 +148,20 @@ export function LineupOnboardingPage() {
         : 'welcome';
   };
   const [page, setPage] = useState<Page>(startPage);
+  const [request, setRequest] = useState('');
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const prefs = useMemo(() => ({ budget, likes }), [budget, likes]);
+  const g = useGuide(snapshot, effectiveCrew, prefs, english);
+  const returned = useRef(false);
+  useEffect(() => {
+    if (returned.current || !myCrew) return;
+    returned.current = true;
+    if (!location.hash && sessionStorage.getItem('sr-finished-' + crewId) && picks.length) {
+      history.replaceState(null, '', '#plan');
+      setPage('plan');
+    }
+  }, [myCrew, crewId, picks]);
+
   const exploring = page === 'welcome' || page === 'lineup';
   const lineupRef = useRef<HTMLElement>(null);
   const [inLineup, setInLineup] = useState(page === 'lineup');
@@ -204,6 +219,7 @@ export function LineupOnboardingPage() {
     interests.forEach(([id]) => saveSessionNumber(id, Number(likes.includes(id))));
   }, [budget, likes]);
   function go(next: Page) {
+    if (next === 'plan' && picks.length) sessionStorage.setItem('sr-finished-' + crewId, '1');
     if (next !== page) history.pushState(null, '', '#' + next);
     setError('');
     if (next === page) {
@@ -216,6 +232,7 @@ export function LineupOnboardingPage() {
   function map(w?: FreeWindow, venue?: string) {
     setWinId(w?.id);
     setFocus(venue);
+    setPlannerOpen(false);
     go('map');
   }
   const updateOriginZone = (zoneId: FestivalZoneId) => {
@@ -241,6 +258,7 @@ export function LineupOnboardingPage() {
       if (res.ok && res.crew) {
         setFocus(undefined);
         setWinId(undefined);
+        setRequest('');
         setCrewId(res.crew.id);
         persistActiveCrewId(res.crew.id);
         setJoinCodeInput('');
@@ -260,6 +278,7 @@ export function LineupOnboardingPage() {
       if (res.ok && res.crew) {
         setFocus(undefined);
         setWinId(undefined);
+        setRequest('');
         setCrewId(res.crew.id);
         persistActiveCrewId(res.crew.id);
         setJoinCodeFeedback(`Comutat pe ${res.crew.name} (${res.crew.joinCode}).`);
@@ -281,6 +300,7 @@ export function LineupOnboardingPage() {
       if (res.ok && res.crew) {
         setFocus(undefined);
         setWinId(undefined);
+        setRequest('');
         setCrewId(res.crew.id);
         persistActiveCrewId(res.crew.id);
         setJoinCodeFeedback(`Grup nou creat (${res.crew.joinCode})!`);
@@ -351,7 +371,7 @@ export function LineupOnboardingPage() {
   );
   const signup = (
     <button className="sr-action" onClick={() => go('lineup')}>
-      {t('Creează-ți programul', 'Build your schedule')}
+      {t('Creează-mi programul', 'Build your schedule')}
       <ArrowRight size={21} />
     </button>
   );
@@ -420,6 +440,8 @@ export function LineupOnboardingPage() {
       )}
       <div className="sr-alert">
         <FanQuickNotificationsAndPasses
+          onEndComparison={() => setFocus(undefined)}
+          comparing={page === 'map' ? focus : undefined}
           crewId={crewId}
           snapshot={snapshot}
           myBookings={myBookings}
@@ -438,6 +460,7 @@ export function LineupOnboardingPage() {
           }}
         />
         <FanPlannerSheet
+          guide={g}
           crewId={crewId}
           open={plannerOpen}
           onOpenChange={setPlannerOpen}
@@ -456,14 +479,11 @@ export function LineupOnboardingPage() {
               <div className="sr-invite">
                 <p>
                   {t(
-                    'Alege artiștii și descoperă ce poți face între concerte.',
+                    'Alege artiștii. Îți găsim opriri care încap în program.',
                     'Pick your artists and discover what fits between sets.',
                   )}
                 </p>
-                <div className="sr-actions">
-                  {signup}
-                  <button onClick={() => map()}>{t('Hartă 3D', '3D map')}</button>
-                </div>
+                <div className="sr-actions">{signup}</div>
               </div>
               <button
                 type="button"
@@ -512,10 +532,17 @@ export function LineupOnboardingPage() {
           <h1>{t('Pe cine vrei să vezi?', 'Who do you want to see?')}</h1>
           <p>
             {t(
-              'Alege cel puțin doi artiști pentru a găsi pauze între concerte.',
-              'Pick at least two artists to find breaks between sets.',
+              'Alege unul sau mai mulți artiști. Îți arătăm ce ai timp să faci înainte și între concerte.',
+              'Choose one or more artists. See what fits before and between sets.',
             )}
           </p>
+          <input
+            className="g-mobile-request"
+            aria-label="Preferințe pentru plan"
+            value={request}
+            onChange={(e) => setRequest(e.target.value)}
+            placeholder={t('Opțional · Ce ai vrea să faci?', 'Optional · What would you like to do?')}
+          />
           <div className="sr-layout">
             <section>
               <div className="sr-options">
@@ -559,77 +586,112 @@ export function LineupOnboardingPage() {
                 ))}
             </section>
             <aside className="sr-panel">
-              <h2>{t('Preferințe', 'Preferences')}</h2>
-              <label>
-                {t('Persoane', 'People')}
-                <select value={groupSize} onChange={(e) => update({ groupSize: +e.target.value })}>
-                  {Array.from({ length: 20 }, (_, i) => (
-                    <option key={i} value={i + 1}>
-                      {i ? i + 1 : t('Doar eu', 'Just me')}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button className="sr-link" onClick={() => go('group')}>
-                <Users size={16} />
-                {myCrew
-                  ? t('Grup ', 'Group ') + myCrew.joinCode
-                  : t('Creează sau intră într-un grup', 'Create or join a group')}
-                <ChevronRight size={16} />
-              </button>
-              <label>
-                {t('Ajung la scenă cu', 'Arrive early by')}
-                <select value={buffer} onChange={(e) => update({ bufferMinutes: +e.target.value })}>
-                  {Array.from(new Set([5, 10, 15, 20, 25, 30, buffer]))
-                    .sort((a, b) => a - b)
-                    .map((n) => (
-                      <option key={n} value={n}>
-                        {n} min
+              <h2>{t('Planul tău', 'Your plan')}</h2>
+              <p className="selected-list">
+                {selected.length
+                  ? selected.map((a) => a.artistName).join(' · ')
+                  : t('Artiștii aleși apar aici.', 'Your picks appear here.')}
+              </p>
+              <textarea
+                className="g-request"
+                rows={2}
+                placeholder={t(
+                  'Opțional · Suntem patru și vrem să mâncăm înainte de concert',
+                  'Optional · Four of us want food before the show',
+                )}
+                aria-label={t('Ce ai vrea să faci?', 'What would you like?')}
+                value={request}
+                onChange={(e) => setRequest(e.target.value)}
+              />
+              <details
+                className="g-settings"
+                open={prefsOpen}
+                onToggle={(e) => setPrefsOpen(e.currentTarget.open)}
+              >
+                <summary>
+                  {t('Preferințe', 'Preferences')} · {groupSize} {t('pers.', 'people')} · {budget} lei
+                </summary>
+
+                <label>
+                  {t('Persoane', 'People')}
+                  <select value={groupSize} onChange={(e) => update({ groupSize: +e.target.value })}>
+                    {Array.from({ length: 20 }, (_, i) => (
+                      <option key={i} value={i + 1}>
+                        {i ? i + 1 : t('Doar eu', 'Just me')}
                       </option>
                     ))}
-                </select>
-              </label>
-              <label>
-                {t('Buget / oprire / persoană', 'Budget per stop per person')}
-                <select value={budget} onChange={(e) => setBudget(+e.target.value)}>
-                  {[0, 25, 40, 60, 100, 150, 500].map((n) => (
-                    <option key={n} value={n}>
-                      {n} lei
-                    </option>
+                  </select>
+                </label>
+                <button className="sr-link" onClick={() => go('group')}>
+                  <Users size={16} />
+                  {myCrew
+                    ? t('Grup ', 'Group ') + myCrew.joinCode
+                    : t('Creează sau intră într-un grup', 'Create or join a group')}
+                  <ChevronRight size={16} />
+                </button>
+                <label>
+                  {t('Ajung la scenă cu', 'Arrive early by')}
+                  <select value={buffer} onChange={(e) => update({ bufferMinutes: +e.target.value })}>
+                    {Array.from(new Set([5, 10, 15, 20, 25, 30, buffer]))
+                      .sort((a, b) => a - b)
+                      .map((n) => (
+                        <option key={n} value={n}>
+                          {n} min
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  {t('Buget / oprire / persoană', 'Budget per stop per person')}
+                  <select value={budget} onChange={(e) => setBudget(+e.target.value)}>
+                    {[0, 25, 40, 60, 100, 150, 500].map((n) => (
+                      <option key={n} value={n}>
+                        {n} lei
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>{t('În pauze mă interesează', 'During breaks I like')}</p>
+                <div className="sr-options">
+                  {interests.map(([id, ro, en]) => (
+                    <button
+                      key={id}
+                      aria-pressed={likes.includes(id)}
+                      onClick={() => setLikes(toggle(likes, id))}
+                    >
+                      {t(ro, en)}
+                    </button>
                   ))}
-                </select>
-              </label>
-              <p>{t('În pauze mă interesează', 'During breaks I like')}</p>
-              <div className="sr-options">
-                {interests.map(([id, ro, en]) => (
-                  <button
-                    key={id}
-                    aria-pressed={likes.includes(id)}
-                    onClick={() => setLikes(toggle(likes, id))}
-                  >
-                    {t(ro, en)}
-                  </button>
-                ))}
-              </div>
+                </div>
+              </details>
               <div className="sr-submit">
                 {warning}
                 <button
                   className="sr-prefs"
                   aria-label={t('Preferințe', 'Preferences')}
-                  onClick={() =>
-                    document
-                      .querySelector('.sr-panel select:not(:disabled)')
-                      ?.scrollIntoView({ block: 'center' })
-                  }
+                  onClick={() => {
+                    setPrefsOpen(true);
+                    requestAnimationFrame(() =>
+                      document
+                        .querySelector('.lineup-section .sr-panel')
+                        ?.scrollIntoView({ block: 'start' }),
+                    );
+                  }}
                 >
                   <SlidersHorizontal size={20} />
                 </button>
                 <button
                   className="sr-action"
                   disabled={!picks.length || busy}
-                  onClick={() => go('plan')}
+                  onClick={() => {
+                    go('plan');
+                    if (request.trim()) {
+                      void g.ask(request, true);
+                      setRequest('');
+                    } else g.reset();
+                  }}
                 >
-                  {t('Vezi programul meu', 'View schedule')} ({picks.length}) <ArrowRight size={20} />
+                  {t('Generează planul', 'Build my plan')} ({picks.length}) <ArrowRight size={20} />
                 </button>
               </div>
             </aside>
@@ -639,7 +701,18 @@ export function LineupOnboardingPage() {
       {page === 'plan' && (
         <main className="sr-main sr-plan">
           <h1>{t('Programul meu', 'My schedule')}</h1>
-          {passCount > 0 && (
+          {(selected.length > 0 || g.asked || g.pending || passCount > 0) && (
+            <NowPlan
+              g={g}
+              showMap={(id) => map(undefined, id)}
+              tickets={() => setDrawer(true)}
+              chat={() => setPlannerOpen(true)}
+              edit={() => go('lineup')}
+            />
+          )}
+          {(passCount > 1 ||
+            myStandbyRequests.length > 0 ||
+            myBookings.some((b) => b.scheduleWarningRo)) && (
             <div className="daily-passes">
               <button className="sr-link" onClick={() => setDrawer(true)}>
                 <Ticket size={17} />
@@ -699,6 +772,7 @@ export function LineupOnboardingPage() {
           ) : (
             <>
               <div className="sr-details">
+                <strong>{t('Planul serii', 'Tonight')}</strong>
                 <Users size={18} />
                 {groupSize} <Clock3 size={18} />
                 {buffer} min{' '}
@@ -831,7 +905,7 @@ export function LineupOnboardingPage() {
                   </button>
                   <button className="sr-link" onClick={() => go('group')}>
                     <Users size={18} />
-                    {t('Planifică împreună', 'Plan together')}
+                    {t('Invită prietenii', 'Invite friends')}
                   </button>
                 </aside>
               </div>
@@ -904,20 +978,22 @@ export function LineupOnboardingPage() {
               <Plus size={18} />
               {t('Creează un grup nou', 'New group')}
             </button>
-            <details>
-              <summary>Demo · {t('Schimbă grupul', 'Switch group')}</summary>
-              <select
-                aria-label="Grup"
-                value={crewId}
-                onChange={(e) => handleSwitchToCrew(e.target.value)}
-              >
-                {Object.values(snapshot.crews).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} · {c.joinCode}
-                  </option>
-                ))}
-              </select>
-            </details>
+            {new URLSearchParams(location.search).has('demo') && (
+              <details>
+                <summary>Demo · {t('Schimbă grupul', 'Switch group')}</summary>
+                <select
+                  aria-label="Grup"
+                  value={crewId}
+                  onChange={(e) => handleSwitchToCrew(e.target.value)}
+                >
+                  {Object.values(snapshot.crews).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} · {c.joinCode}
+                    </option>
+                  ))}
+                </select>
+              </details>
+            )}
           </div>
           <GroupRoutes meet={selected} code={effectiveCrew.joinCode} english={english} />
         </main>

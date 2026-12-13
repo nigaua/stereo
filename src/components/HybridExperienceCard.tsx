@@ -8,10 +8,7 @@ import type {
   SessionSlot,
   StandbyRequest,
 } from '@/core/domain/types';
-import {
-  verifySlotFeasibility,
-  type SlotFeasibilityEvaluation,
-} from '@/core/solver/feasibility';
+import { verifySlotFeasibility, type SlotFeasibilityEvaluation } from '@/core/solver/feasibility';
 import { sendFestivalCommand } from '@/hooks/useFestivalStore';
 import { CATEGORY_BRAND } from '@/design/brand';
 import { useBrandMotion } from '@/design/motion';
@@ -55,13 +52,12 @@ export function HybridExperienceCard({
 }: HybridExperienceCardProps) {
   const motionKit = useBrandMotion();
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
-    null,
-  );
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const cat = CATEGORY_BRAND[venue.category];
   const CatIcon = CATEGORY_ICON[venue.category];
 
+  const [expanded, setExpanded] = useState(false);
   const upcomingRows = useMemo<SlotRowView[]>(() => {
     const venueSessions = Object.values(snapshot.sessions)
       .filter(
@@ -70,12 +66,10 @@ export function HybridExperienceCard({
           s.status === 'OPEN' &&
           s.checkInCutoffMin >= snapshot.effectiveClockMin,
       )
-      .sort((a, b) => a.startMin - b.startMin)
-      .slice(0, 7);
+      .sort((a, b) => a.startMin - b.startMin);
 
     return venueSessions.map((session) => {
-      const myBooking =
-        myBookings.find((b) => b.sessionId === session.id) ?? null;
+      const myBooking = myBookings.find((b) => b.sessionId === session.id) ?? null;
       const evalResult = verifySlotFeasibility({
         crew,
         session,
@@ -123,10 +117,7 @@ export function HybridExperienceCard({
   );
 
   const myEquivStandby = useMemo(
-    () =>
-      myStandbyRequests.find(
-        (r) => r.equivalenceGroup === venue.equivalenceGroup,
-      ) ?? null,
+    () => myStandbyRequests.find((r) => r.equivalenceGroup === venue.equivalenceGroup) ?? null,
     [myStandbyRequests, venue.equivalenceGroup],
   );
 
@@ -194,10 +185,7 @@ export function HybridExperienceCard({
     } catch (err) {
       setNotice({
         kind: 'err',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Nu am putut activa notificarea.',
+        text: err instanceof Error ? err.message : 'Nu am putut activa notificarea.',
       });
     } finally {
       setBusyKey(null);
@@ -259,12 +247,8 @@ export function HybridExperienceCard({
                 Pe oră · max {venue.batchCapacity} pers.
               </span>
             </div>
-            <h3 className="mt-1.5 text-[19px] leading-tight font-extrabold">
-              {venue.name}
-            </h3>
-            <p className="mt-0.5 text-[13px] font-medium text-ink-2">
-              {venue.tagline}
-            </p>
+            <h3 className="mt-1.5 text-[19px] leading-tight font-extrabold">{venue.name}</h3>
+            <p className="mt-0.5 text-[13px] font-medium text-ink-2">{venue.tagline}</p>
           </div>
           <span className="road-sign sign-blue shrink-0 px-2.5 py-1.5 font-mono text-[12px] font-bold tabular-nums">
             {venue.serviceMinutes}m / tură
@@ -275,8 +259,8 @@ export function HybridExperienceCard({
       <div className="space-y-3 px-4 pb-4">
         {exceedsMaxCap ? (
           <div className="rounded-[12px] border-[1.5px] border-ink bg-pink-soft px-3.5 py-2.5 text-[13px] font-bold text-ink">
-            Această experiență primește maxim {venue.batchCapacity} persoane pe tură, iar
-            grupul vostru ({crew.groupSize} pers.) rămâne întotdeauna împreună.
+            Această experiență primește maxim {venue.batchCapacity} persoane pe tură, iar grupul vostru (
+            {crew.groupSize} pers.) rămâne întotdeauna împreună.
           </div>
         ) : null}
 
@@ -304,95 +288,101 @@ export function HybridExperienceCard({
 
         {/* Upcoming session rows — clean and effortless */}
         <ul className="space-y-2">
-          {upcomingRows.map(({ session, evalResult, myBooking }) => {
-            const isFull =
-              evalResult.availableSeats < crew.groupSize && !myBooking;
-            const fitsTime = evalResult.temporallyAndGroupCapFeasible;
+          {[...upcomingRows]
+            .sort(
+              (a, b) =>
+                Number(!!b.myBooking) - Number(!!a.myBooking) ||
+                Number(b.evalResult.feasible) - Number(a.evalResult.feasible) ||
+                Number(b.evalResult.eligibleForStandby) - Number(a.evalResult.eligibleForStandby),
+            )
+            .slice(0, expanded ? undefined : 2)
+            .map(({ session, evalResult, myBooking }) => {
+              const isFull = evalResult.availableSeats < crew.groupSize && !myBooking;
+              const fitsTime = evalResult.temporallyAndGroupCapFeasible;
 
-            return (
-              <li
-                key={session.id}
-                data-testid={`session-chip-${session.id}`}
-                className={cn(
-                  'rounded-[12px] p-3 ring-[1.5px]',
-                  myBooking
-                    ? 'bg-arrow-soft ring-ink'
-                    : evalResult.feasible
-                      ? 'bg-paper ring-ink'
-                      : fitsTime && isFull
-                        ? 'bg-paper-dim ring-ink/35'
-                        : 'bg-paper-dim/55 ring-ink/15 opacity-80',
-                )}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[16px] font-bold tabular-nums">
-                      {session.startHHMM} – {session.endHHMM}
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-ink-3">
-                      <IconWalk size={12} />
-                      {evalResult.walkMinutesToSession}m drum
-                    </span>
+              return (
+                <li
+                  key={session.id}
+                  data-testid={`session-chip-${session.id}`}
+                  className={cn(
+                    'rounded-[12px] p-3 ring-[1.5px]',
+                    myBooking
+                      ? 'bg-arrow-soft ring-ink'
+                      : evalResult.feasible
+                        ? 'bg-paper ring-ink'
+                        : fitsTime && isFull
+                          ? 'bg-paper-dim ring-ink/35'
+                          : 'bg-paper-dim/55 ring-ink/15 opacity-80',
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[16px] font-bold tabular-nums">
+                        {session.startHHMM} – {session.endHHMM}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-ink-3">
+                        <IconWalk size={12} />
+                        {evalResult.walkMinutesToSession}m drum
+                      </span>
+                    </div>
+
+                    {myBooking ? (
+                      <span className="inline-flex items-center gap-1 rounded-[6px] bg-ink px-2 py-0.5 font-mono text-[11px] font-bold text-arrow">
+                        <IconCheck size={11} />
+                        Rezervat ({myBooking.passCode})
+                      </span>
+                    ) : evalResult.feasible ? (
+                      <span className="rounded-[6px] bg-arrow px-2 py-0.5 font-mono text-[11px] font-bold text-ink">
+                        {evalResult.availableSeats} loc. libere
+                      </span>
+                    ) : fitsTime && isFull ? (
+                      <span className="rounded-[6px] bg-pink-soft px-2 py-0.5 font-mono text-[11px] font-bold text-ink">
+                        Ocupat · Îți încape
+                      </span>
+                    ) : (
+                      <span className="rounded-[6px] bg-paper px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-3">
+                        Nu încape în orar
+                      </span>
+                    )}
                   </div>
 
-                  {myBooking ? (
-                    <span className="inline-flex items-center gap-1 rounded-[6px] bg-ink px-2 py-0.5 font-mono text-[11px] font-bold text-arrow">
-                      <IconCheck size={11} />
-                      Rezervat ({myBooking.passCode})
-                    </span>
-                  ) : evalResult.feasible ? (
-                    <span className="rounded-[6px] bg-arrow px-2 py-0.5 font-mono text-[11px] font-bold text-ink">
-                      {evalResult.availableSeats} loc. libere
-                    </span>
-                  ) : fitsTime && isFull ? (
-                    <span className="rounded-[6px] bg-pink-soft px-2 py-0.5 font-mono text-[11px] font-bold text-ink">
-                      Ocupat · Îți încape
-                    </span>
-                  ) : (
-                    <span className="rounded-[6px] bg-paper px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-3">
-                      Nu încape în orar
-                    </span>
-                  )}
-                </div>
+                  {!fitsTime && evalResult.reasonRo && !exceedsMaxCap ? (
+                    <p className="mt-1 text-[12px] font-medium text-ink-2">{evalResult.reasonRo}</p>
+                  ) : null}
 
-                {!fitsTime && evalResult.reasonRo && !exceedsMaxCap ? (
-                  <p className="mt-1 text-[12px] font-medium text-ink-2">
-                    {evalResult.reasonRo}
-                  </p>
-                ) : null}
-
-                {evalResult.feasible && !myBooking ? (
-                  <button
-                    type="button"
-                    data-testid={`book-session-btn-${session.id}`}
-                    disabled={busyKey !== null}
-                    onClick={() => void handleBook(session)}
-                    className="road-sign sign-green mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 px-3 text-[14px] font-extrabold cursor-pointer active:scale-[0.98] disabled:opacity-50"
-                  >
-                    <IconTicket size={16} />
-                    <span>
-                      {busyKey === `book:${session.id}`
-                        ? 'Se rezervă...'
-                        : `Rezervă ${session.startHHMM} (${crew.groupSize} pers.)`}
-                    </span>
-                  </button>
-                ) : null}
-              </li>
-            );
-          })}
+                  {evalResult.feasible && !myBooking ? (
+                    <button
+                      type="button"
+                      data-testid={`book-session-btn-${session.id}`}
+                      disabled={busyKey !== null}
+                      onClick={() => void handleBook(session)}
+                      className="road-sign sign-green mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 px-3 text-[14px] font-extrabold cursor-pointer active:scale-[0.98] disabled:opacity-50"
+                    >
+                      <IconTicket size={16} />
+                      <span>
+                        {busyKey === `book:${session.id}`
+                          ? 'Se rezervă...'
+                          : `Rezervă ${session.startHHMM} (${crew.groupSize} pers.)`}
+                      </span>
+                    </button>
+                  ) : null}
+                </li>
+              );
+            })}
         </ul>
 
+        {upcomingRows.length > 2 && (
+          <button className="g-link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? 'Restrânge' : 'Toate orele (' + upcomingRows.length + ')'}
+          </button>
+        )}
         {/* 1-tap buffer helper if slightly tight */}
         {bufferRelaxationHint && !exceedsMaxCap ? (
           <div className="rounded-[12px] border-[1.5px] border-ink/40 bg-paper-dim p-3 text-[12px] font-semibold text-ink">
             <p>{bufferRelaxationHint.descriptionRo}</p>
             <button
               type="button"
-              onClick={() =>
-                void handleApplySuggestedBuffer(
-                  bufferRelaxationHint.suggestedBufferMin,
-                )
-              }
+              onClick={() => void handleApplySuggestedBuffer(bufferRelaxationHint.suggestedBufferMin)}
               className="mt-2 inline-flex min-h-[38px] items-center gap-1 rounded-[8px] border-[1.5px] border-ink bg-paper px-3 text-[12px] font-extrabold text-ink cursor-pointer"
             >
               <IconClock size={13} />
@@ -424,9 +414,7 @@ export function HybridExperienceCard({
           >
             <IconBell size={17} />
             <span>
-              {busyKey === 'standby'
-                ? 'Se activează...'
-                : 'Anunță-mă imediat dacă se eliberează un loc'}
+              {busyKey === 'standby' ? 'Se activează...' : 'Anunță-mă imediat dacă se eliberează un loc'}
             </span>
           </button>
         ) : null}
