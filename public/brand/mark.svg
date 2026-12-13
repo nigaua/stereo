@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="236 195 552 634" fill="none">
+  <defs>
+    <linearGradient id="face" x1="0" y1="0" x2=".95" y2=".6">
+      <stop stop-color="#ff9137"/><stop offset=".54" stop-color="#ff7100"/><stop offset="1" stop-color="#ff570a"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".45" y1="0" x2=".55" y2="1">
+      <stop stop-color="#ac3107"/><stop offset=".5" stop-color="#e34d0e"/><stop offset="1" stop-color="#b73505"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#fold)" d="M378 456Q382 447 474 481C526 501 620 485 620 546L604 624C523 557 378 605 378 532Z"/>
+  <path fill="url(#face)" d="M585 503C630 527 592 561 521 594C432 635 339 668 262 744Q253 755 265 764L331 810Q341 817 350 807C447 706 620 693 620 616V543Q620 513 585 503Z"/>
+  <path fill="url(#face)" d="M415 571Q378 560 378 532V457C378 400 515 379 606 289L570 258Q559 246 575 236L750 211Q769 210 765 229L716 394Q710 408 695 400L667 358C542 478 334 519 415 571Z"/>
+  <path d="M386 458C388 405 519 386 616 289M579 241L748 217M268 747C344 675 438 640 521 600" stroke="#ffca80" opacity=".48" stroke-width="6" stroke-linecap="round"/>
+</svg>

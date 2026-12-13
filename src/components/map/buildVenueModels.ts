@@ -17,10 +17,10 @@ import {
 /** Brand accents for the night map (ultramarine brightened so it reads after dark). */
 const MAP_CATEGORY_ACCENT: Record<LiveVenue['category'], string> = {
   food: '#FFD23F',
-  entertainment: '#6B70FF',
+  entertainment: '#8e7aff',
   toilet: '#F2EFE8',
   drinks: '#7CF0A6',
-  merch: '#FF3E8E',
+  merch: '#ff5818',
 };
 
 export interface VenueVisualState {
@@ -177,7 +177,7 @@ function buildEntranceGate(mats: SharedMats): {
   const pos = coordsToWorld(ENTRY_QR_ANCHOR.coords, 0);
   group.position.copy(pos);
 
-  const cyanNeon = makeAccentMat('#FF3E8E', 1.35);
+  const cyanNeon = makeAccentMat('#ff5818', 1.35);
 
   // Paved threshold pad
   group.add(makeBox(10.6, 0.2, 4.4, mats.concreteDeck, 0, 0.1, 0, false));
@@ -194,10 +194,7 @@ function buildEntranceGate(mats: SharedMats): {
     // Flanking security fence wings
     group.add(makeBox(2.2, 1.0, 0.18, mats.slateWall, tx + side * 1.8, 0.6, 0));
     // Decorative festival flagpoles on outer pillars
-    const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.06, 2.2, 6),
-      mats.lightMetal,
-    );
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.2, 6), mats.lightMetal);
     pole.position.set(tx + side * 0.35, 5.7, 0);
     group.add(pole);
     group.add(makeBox(0.85, 0.5, 0.06, cyanNeon, tx + side * 0.75, 6.45, 0, false));
@@ -228,7 +225,7 @@ function buildEntranceGate(mats: SharedMats): {
   const hlRing = new THREE.Mesh(
     new THREE.RingGeometry(4.6, 5.25, 36),
     new THREE.MeshBasicMaterial({
-      color: '#FF3E8E',
+      color: '#ff5818',
       transparent: true,
       opacity: 0.45,
       side: THREE.DoubleSide,
@@ -264,8 +261,8 @@ function buildStageModel(
 
   const isMain = stage.id === 'Main Stage';
   const isSide = stage.id === 'Side Stage';
-  const accentHex = isMain ? '#FF3E8E' : isSide ? '#6B70FF' : '#FFD23F';
-  const secondaryHex = isMain ? '#FFD1E3' : isSide ? '#C9CBFF' : '#FFF1BD';
+  const accentHex = isMain ? '#ff5818' : isSide ? '#8e7aff' : '#48ffcc';
+  const secondaryHex = isMain ? '#ffe8cb' : isSide ? '#C9CBFF' : '#FFF1BD';
   const accentMat = makeAccentMat(accentHex, 1.35);
 
   const beamMat = new THREE.MeshBasicMaterial({
@@ -326,10 +323,7 @@ function buildStageModel(
 
     // Glowing amber arch trim ribs front & back
     for (const rz of [-3.1, 2.5]) {
-      const rib = new THREE.Mesh(
-        new THREE.TorusGeometry(6.1, 0.16, 8, 28, Math.PI),
-        accentMat,
-      );
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(6.1, 0.16, 8, 28, Math.PI), accentMat);
       rib.scale.set(1, 0.48, 1);
       rib.position.set(0, 7.6, rz);
       group.add(rib);
@@ -397,19 +391,13 @@ function buildStageModel(
     }
   } else {
     // PULSE STAGE — Futuristic octagonal ribbed emerald electronic dome
-    const deck = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.8, 5.2, 0.8, 8),
-      mats.darkSteel,
-    );
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.2, 0.8, 8), mats.darkSteel);
     deck.position.y = 0.4;
     deck.castShadow = true;
     deck.receiveShadow = true;
     group.add(deck);
 
-    const deckRing = new THREE.Mesh(
-      new THREE.TorusGeometry(4.85, 0.12, 8, 24),
-      accentMat,
-    );
+    const deckRing = new THREE.Mesh(new THREE.TorusGeometry(4.85, 0.12, 8, 24), accentMat);
     deckRing.rotation.x = Math.PI / 2;
     deckRing.position.y = 0.84;
     group.add(deckRing);
@@ -417,38 +405,26 @@ function buildStageModel(
     // Ribbed translucent open-air geodesic dome arches
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI;
-      const rib = new THREE.Mesh(
-        new THREE.TorusGeometry(4.45, 0.16, 8, 28, Math.PI),
-        mats.lightMetal,
-      );
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(4.45, 0.16, 8, 28, Math.PI), mats.lightMetal);
       rib.position.y = 0.8;
       rib.rotation.y = a;
       rib.castShadow = true;
       group.add(rib);
 
-      const neonRib = new THREE.Mesh(
-        new THREE.TorusGeometry(4.56, 0.06, 6, 24, Math.PI),
-        accentMat,
-      );
+      const neonRib = new THREE.Mesh(new THREE.TorusGeometry(4.56, 0.06, 6, 24, Math.PI), accentMat);
       neonRib.position.y = 0.8;
       neonRib.rotation.y = a;
       group.add(neonRib);
     }
 
     // Top acoustic crown cap
-    const cap = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.4, 3.2, 0.45, 8),
-      mats.roofDark,
-    );
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 3.2, 0.45, 8), mats.roofDark);
     cap.position.y = 5.15;
     cap.castShadow = true;
     group.add(cap);
 
     // Central DJ booth + Pulse LED screen behind it
-    const djDeck = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.4, 1.55, 0.95, 8),
-      mats.slateWall,
-    );
+    const djDeck = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.55, 0.95, 8), mats.slateWall);
     djDeck.position.set(0, 1.25, 0.4);
     group.add(djDeck);
 
@@ -528,10 +504,7 @@ function buildVenueGeometry(
     // 🎡 NIBIRU GIANT WHEEL — Real Rotating 3D Ferris Wheel with 12 Self-Leveling Gondolas
     case 'nibiru-giant-wheel': {
       // Octagonal concrete terrace & queue rails
-      const base = new THREE.Mesh(
-        new THREE.CylinderGeometry(4.4, 4.8, 0.45, 8),
-        mats.concreteDeck,
-      );
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.8, 0.45, 8), mats.concreteDeck);
       base.position.y = 0.22;
       base.receiveShadow = true;
       model.add(base);
@@ -550,10 +523,7 @@ function buildVenueGeometry(
       for (const sideZ of [-1.25, 1.25]) {
         for (const spreadX of [-2.4, 2.4]) {
           const legLen = Math.hypot(spreadX, hubY - 0.4);
-          const leg = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.14, 0.2, legLen, 8),
-            legMat,
-          );
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, legLen, 8), legMat);
           leg.position.set(spreadX * 0.5, (hubY + 0.4) * 0.5, sideZ);
           leg.rotation.z = Math.atan2(spreadX, hubY - 0.4);
           leg.castShadow = true;
@@ -561,10 +531,7 @@ function buildVenueGeometry(
         }
       }
       // Central axle beam
-      const axle = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.28, 0.28, 3.0, 12),
-        mats.darkSteel,
-      );
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 3.0, 12), mats.darkSteel);
       axle.rotation.x = Math.PI / 2;
       axle.position.set(0, hubY, 0);
       model.add(axle);
@@ -576,27 +543,18 @@ function buildVenueGeometry(
 
       // Dual parallel wheel rims + glowing cyan inner rings
       for (const rz of [-0.72, 0.72]) {
-        const rim = new THREE.Mesh(
-          new THREE.TorusGeometry(wheelR, 0.13, 8, 36),
-          legMat,
-        );
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(wheelR, 0.13, 8, 36), legMat);
         rim.position.z = rz;
         rim.castShadow = true;
         rotor.add(rim);
 
-        const glowRim = new THREE.Mesh(
-          new THREE.TorusGeometry(wheelR * 0.72, 0.08, 6, 32),
-          accentMat,
-        );
+        const glowRim = new THREE.Mesh(new THREE.TorusGeometry(wheelR * 0.72, 0.08, 6, 32), accentMat);
         glowRim.position.z = rz;
         rotor.add(glowRim);
       }
 
       // Glowing hub medallion
-      const hubDisc = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.85, 0.85, 1.65, 16),
-        accentMat,
-      );
+      const hubDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.65, 16), accentMat);
       hubDisc.rotation.x = Math.PI / 2;
       rotor.add(hubDisc);
 
@@ -610,20 +568,14 @@ function buildVenueGeometry(
 
         // Twin radial spokes
         for (const rz of [-0.72, 0.72]) {
-          const spoke = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.045, 0.045, wheelR, 6),
-            legMat,
-          );
+          const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, wheelR, 6), legMat);
           spoke.position.set(gx * 0.5, gy * 0.5, rz);
           spoke.rotation.z = angle - Math.PI / 2;
           rotor.add(spoke);
         }
 
         // Crossbar pivot
-        const bar = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6),
-          legMat,
-        );
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6), legMat);
         bar.rotation.x = Math.PI / 2;
         bar.position.set(gx, gy, 0);
         rotor.add(bar);
@@ -695,28 +647,19 @@ function buildVenueGeometry(
 
     // 🕶️ VR LASER ARENA — Futuristic faceted octagonal cyber-dome with spinning radar halo
     case 'vr-laser-arena': {
-      const pad = new THREE.Mesh(
-        new THREE.CylinderGeometry(4.2, 4.5, 0.26, 8),
-        mats.concreteDeck,
-      );
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.5, 0.26, 8), mats.concreteDeck);
       pad.position.y = 0.13;
       pad.receiveShadow = true;
       model.add(pad);
 
       // Chamfered octagonal cyber-hall
-      const hull = new THREE.Mesh(
-        new THREE.CylinderGeometry(3.3, 3.7, 2.6, 8),
-        mats.darkSteel,
-      );
+      const hull = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.7, 2.6, 8), mats.darkSteel);
       hull.position.y = 1.55;
       hull.castShadow = true;
       model.add(hull);
 
       // Faceted futuristic upper dome
-      const dome = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.4, 3.35, 1.65, 8),
-        mats.slateWall,
-      );
+      const dome = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 3.35, 1.65, 8), mats.slateWall);
       dome.position.y = 3.65;
       dome.castShadow = true;
       model.add(dome);
@@ -734,10 +677,7 @@ function buildVenueGeometry(
       model.add(makeBox(1.5, 1.4, 0.12, windowMat, 0, 1.0, 4.22, false));
 
       // Spinning holographic rooftop ring
-      const holoRing = new THREE.Mesh(
-        new THREE.TorusGeometry(1.75, 0.1, 8, 28),
-        accentMat,
-      );
+      const holoRing = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.1, 8, 28), accentMat);
       holoRing.position.y = 5.05;
       holoRing.rotation.x = Math.PI / 2.8;
       model.add(holoRing);
@@ -765,7 +705,7 @@ function buildVenueGeometry(
       model.add(makeBox(4.2, 0.16, 0.55, mats.lightMetal, 0, 1.0, 0.55));
 
       // Striped amber & cream food-truck market awning
-      const awningTex = createAwningTexture('#FF3E8E', '#FBF8F2');
+      const awningTex = createAwningTexture('#ff5818', '#FBF8F2');
       const awning = new THREE.Mesh(
         new THREE.BoxGeometry(4.6, 0.12, 1.45),
         new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.72 }),
@@ -794,10 +734,7 @@ function buildVenueGeometry(
         model.add(makeBox(0.14, 0.5, 0.7, mats.darkSteel, tx - 0.45, 0.45, 1.85, false));
         model.add(makeBox(0.14, 0.5, 0.7, mats.darkSteel, tx + 0.45, 0.45, 1.85, false));
         // Parasol pole & umbrella cone
-        const pole = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.05, 0.05, 2.1, 6),
-          mats.lightMetal,
-        );
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.1, 6), mats.lightMetal);
         pole.position.set(tx, 1.35, 1.85);
         model.add(pole);
         const umbrella = new THREE.Mesh(
@@ -832,10 +769,7 @@ function buildVenueGeometry(
         model.add(makeBox(0.18, 2.35, 0.18, mats.darkWood, px, 1.35, 2.0));
       }
       for (let i = -3; i <= 3; i++) {
-        const bulb = new THREE.Mesh(
-          new THREE.SphereGeometry(0.11, 6, 6),
-          accentMat,
-        );
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), accentMat);
         const sag = (1 - (i * i) / 10) * 0.22;
         bulb.position.set(i * 0.72, 2.38 - sag, 2.02);
         model.add(bulb);
@@ -843,10 +777,7 @@ function buildVenueGeometry(
 
       // Counter barstools
       for (const sx of [-1.4, -0.48, 0.48, 1.4]) {
-        const stool = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.22, 0.18, 0.65, 8),
-          mats.darkSteel,
-        );
+        const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.65, 8), mats.darkSteel);
         stool.position.set(sx, 0.52, 1.25);
         model.add(stool);
       }
@@ -870,19 +801,13 @@ function buildVenueGeometry(
       model.add(makeBox(4.92, 1.1, 2.6, windowMat, 0, 1.45, -0.2, false));
 
       // Distinctive multi-tier Japanese hipped roof
-      const lowerEave = new THREE.Mesh(
-        new THREE.ConeGeometry(4.1, 1.15, 4),
-        mats.roofDark,
-      );
+      const lowerEave = new THREE.Mesh(new THREE.ConeGeometry(4.1, 1.15, 4), mats.roofDark);
       lowerEave.rotation.y = Math.PI / 4;
       lowerEave.position.set(0, 3.05, -0.2);
       lowerEave.castShadow = true;
       model.add(lowerEave);
 
-      const upperEave = new THREE.Mesh(
-        new THREE.ConeGeometry(2.55, 0.95, 4),
-        mats.darkSteel,
-      );
+      const upperEave = new THREE.Mesh(new THREE.ConeGeometry(2.55, 0.95, 4), mats.darkSteel);
       upperEave.rotation.y = Math.PI / 4;
       upperEave.position.set(0, 3.95, -0.2);
       upperEave.castShadow = true;
@@ -893,10 +818,7 @@ function buildVenueGeometry(
 
       // Hanging glowing chochin paper lanterns along front eave
       for (const lx of [-1.9, -1.14, -0.38, 0.38, 1.14, 1.9]) {
-        const lantern = new THREE.Mesh(
-          new THREE.SphereGeometry(0.22, 8, 8),
-          accentMat,
-        );
+        const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), accentMat);
         lantern.scale.set(0.85, 1.25, 0.85);
         lantern.position.set(lx, 2.25, 1.88);
         model.add(lantern);
@@ -958,61 +880,40 @@ function buildVenueGeometry(
     // 🍹 NEON COCKTAIL BAR — Circular coastal open-air bar with glowing emerald counter & pergola
     case 'neon-cocktail-bar': {
       // Circular wooden beach lounge deck
-      const deck = new THREE.Mesh(
-        new THREE.CylinderGeometry(4.0, 4.25, 0.26, 20),
-        mats.warmWood,
-      );
+      const deck = new THREE.Mesh(new THREE.CylinderGeometry(4.0, 4.25, 0.26, 20), mats.warmWood);
       deck.position.y = 0.13;
       deck.receiveShadow = true;
       model.add(deck);
 
       // 360° Backlit Emerald Bar Counter Ring
-      const barBase = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.15, 2.25, 1.05, 16),
-        mats.darkSteel,
-      );
+      const barBase = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.25, 1.05, 16), mats.darkSteel);
       barBase.position.y = 0.78;
       barBase.castShadow = true;
       model.add(barBase);
 
-      const barGlowBand = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.24, 2.24, 0.24, 16),
-        accentMat,
-      );
+      const barGlowBand = new THREE.Mesh(new THREE.CylinderGeometry(2.24, 2.24, 0.24, 16), accentMat);
       barGlowBand.position.y = 1.24;
       model.add(barGlowBand);
 
       // Central illuminated bottle tower
-      const bottleTower = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.68, 0.82, 2.1, 10),
-        windowMat,
-      );
+      const bottleTower = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.82, 2.1, 10), windowMat);
       bottleTower.position.y = 1.95;
       model.add(bottleTower);
 
       // 6 Slender Canopy Columns + Flared Octagonal Roof + Neon Halo Rim
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
-        const col = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.08, 0.1, 3.1, 6),
-          mats.lightMetal,
-        );
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.1, 6), mats.lightMetal);
         col.position.set(Math.cos(a) * 2.85, 1.8, Math.sin(a) * 2.85);
         model.add(col);
       }
 
-      const canopy = new THREE.Mesh(
-        new THREE.ConeGeometry(4.1, 1.1, 8),
-        mats.roofDark,
-      );
+      const canopy = new THREE.Mesh(new THREE.ConeGeometry(4.1, 1.1, 8), mats.roofDark);
       canopy.position.y = 3.85;
       canopy.castShadow = true;
       model.add(canopy);
 
-      const canopyNeon = new THREE.Mesh(
-        new THREE.TorusGeometry(3.85, 0.1, 8, 24),
-        accentMat,
-      );
+      const canopyNeon = new THREE.Mesh(new THREE.TorusGeometry(3.85, 0.1, 8, 24), accentMat);
       canopyNeon.rotation.x = Math.PI / 2;
       canopyNeon.position.y = 3.32;
       model.add(canopyNeon);
@@ -1020,10 +921,7 @@ function buildVenueGeometry(
       // Surrounding barstools
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2 + 0.2;
-        const stool = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.24, 0.2, 0.65, 8),
-          mats.slateWall,
-        );
+        const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.65, 8), mats.slateWall);
         stool.position.set(Math.cos(a) * 3.1, 0.56, Math.sin(a) * 3.1);
         model.add(stool);
       }
@@ -1056,10 +954,7 @@ function buildVenueGeometry(
         [3.0, 3.4, -1.4],
       ];
       for (const [mx, mh, mz] of mastCoords) {
-        const mast = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.08, 0.11, mh, 6),
-          mats.lightMetal,
-        );
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, mh, 6), mats.lightMetal);
         mast.position.set(mx, mh * 0.5 + 0.15, mz);
         model.add(mast);
       }
@@ -1079,7 +974,12 @@ function buildVenueGeometry(
       // Cozy lounge beanbag pods & low lantern tables
       const podMat = new THREE.MeshStandardMaterial({ color: '#059669', roughness: 0.82 });
       const podCoords: Array<[number, number]> = [
-        [-2.1, 1.0], [-1.1, 1.7], [1.1, 1.7], [2.1, 1.0], [-0.4, 0.8], [0.6, 0.6],
+        [-2.1, 1.0],
+        [-1.1, 1.7],
+        [1.1, 1.7],
+        [2.1, 1.0],
+        [-0.4, 0.8],
+        [0.6, 0.6],
       ];
       for (const [px, pz] of podCoords) {
         const pod = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 8), podMat);
@@ -1088,7 +988,11 @@ function buildVenueGeometry(
         model.add(pod);
       }
       // Warm glowing lounge lantern orbs
-      for (const [lx, lz] of [[-1.6, 1.3], [1.6, 1.3], [0.1, 1.5]]) {
+      for (const [lx, lz] of [
+        [-1.6, 1.3],
+        [1.6, 1.3],
+        [0.1, 1.5],
+      ]) {
         const orb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), accentMat);
         orb.position.set(lx, 0.56, lz);
         model.add(orb);
@@ -1175,10 +1079,7 @@ function buildVenueGeometry(
 /**
  * Builds all 17 bespoke festival landmarks & venues and wires live visual state controls.
  */
-export function buildFestivalModels(
-  scene: THREE.Scene,
-  venues: LiveVenue[],
-): FestivalModelsResult {
+export function buildFestivalModels(scene: THREE.Scene, venues: LiveVenue[]): FestivalModelsResult {
   const root = new THREE.Group();
   root.name = 'festival-models';
 
@@ -1299,7 +1200,7 @@ export function buildFestivalModels(
     pulsingRings.push(pulseEntry);
 
     const baseAccentColor = new THREE.Color(cat.accentHex);
-    const chainedColor = new THREE.Color('#2DBE4E');
+    const chainedColor = new THREE.Color('#ff782f');
     const offlineAccentColor = new THREE.Color('#64748B');
 
     const handle: VenueModelHandle = {

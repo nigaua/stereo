@@ -1,15 +1,26 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { ArrowRight, Sparkles, X } from 'lucide-react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  STAGE_FILTERS,
-  type ArtistSet,
-  type StageFilter,
-} from '@/data/mockLineup';
-import {
-  FESTIVAL_ZONE_OPTIONS,
-  type FestivalZoneId,
-} from '@/data/mockVenues';
+  Sparkles,
+  ArrowRight,
+  Check,
+  ChevronRight,
+  Clock3,
+  Globe2,
+  MapPin,
+  Plus,
+  Ticket,
+  Users,
+  X,
+  SlidersHorizontal,
+  Map as MapIcon,
+  CalendarDays,
+  Music2,
+} from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import { GroupRoutes } from '@/components/GroupRoutes';
+import { MOCK_LINEUP, STAGE_FILTERS, type ArtistSet } from '@/data/mockLineup';
+import { buildScheduleTimeline, type FreeWindow } from '@/lib/schedule';
+import { FESTIVAL_ZONE_OPTIONS, type FestivalZoneId } from '@/data/mockVenues';
 import type { AgentUiDirectives } from '@/core/agent/agentTools';
 import type { CrewProfile } from '@/core/domain/types';
 import {
@@ -18,65 +29,40 @@ import {
   sendFestivalCommand,
   useFestivalStore,
 } from '@/hooks/useFestivalStore';
-import {
-  findOverlappingIds,
-  getHourBucketLabel,
-  type FreeWindow,
-} from '@/lib/schedule';
-import type { ActiveWindowContext } from '@/utils/routeCalculator';
-import { ArtistCard } from '@/components/ArtistCard';
-import { MyScheduleView } from '@/components/MyScheduleView';
-import {
-  FanPassesHeaderButton,
-  FanQuickNotificationsAndPasses,
-} from '@/components/FanQuickNotificationsAndPasses';
+import { FanQuickNotificationsAndPasses } from '@/components/FanQuickNotificationsAndPasses';
 import { FanPlannerSheet } from '@/components/FanPlannerSheet';
-import {
-  BrandLogo,
-  BubbleText,
-  LaneDivider,
-  LogoSticker,
-  RoadProgress,
-  RoadWipe,
-} from '@/components/brand/Brand';
-import { PaperTicker, ScrollRoadArrow } from '@/components/brand/PaperEffects';
-import { IconClock, IconPin, IconUsers } from '@/components/brand/RoadIcons';
-import { STAGE_BRAND } from '@/design/brand';
-import { useBrandMotion } from '@/design/motion';
-import { cn } from '@/lib/cn';
 
+function loadSessionNumber(key: string, fallback: number, min: number, max: number) {
+  const raw = sessionStorage.getItem('sr-pref-' + key);
+  return raw !== null && Number(raw) >= min && Number(raw) <= max ? Number(raw) : fallback;
+}
+function saveSessionNumber(key: string, value: number) {
+  sessionStorage.setItem('sr-pref-' + key, String(value));
+}
+import { suggestions } from '@/components/scheduleSuggestions';
 const MapExplorerView = lazy(() =>
-  import('@/pages/MapExplorerView').then((m) => ({
-    default: m.MapExplorerView,
-  })),
+  import('./MapExplorerView').then((m) => ({ default: m.MapExplorerView })),
 );
-
-const GROUP_SIZE_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
-const BUFFER_OPTIONS = [5, 10, 15, 20, 30] as const;
-
-function MapLoading() {
-  return (
-    <div className="flex min-h-[60dvh] flex-col items-center justify-center gap-5 text-center">
-      <motion.div
-        animate={{ scale: [1, 1.04, 1], rotate: [0, -1.5, 0] }}
-        transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
-      >
-        <BrandLogo width={200} />
-      </motion.div>
-      <div className="asphalt-band relative h-4 w-44 overflow-hidden rounded-full border-2 border-ink shadow-[0_0_0_3px_var(--color-paper)]">
-        <div className="lane-line-light anim-lane-scroll-x absolute top-1/2 right-2 left-2 -translate-y-1/2" />
-      </div>
-      <p className="font-mono text-[13px] font-bold tracking-[0.08em] text-ink-2 uppercase">
-        Despăturim harta 3D…
-      </p>
-    </div>
-  );
+const interests = [
+  ['food', 'Mâncare', 'Food'],
+  ['entertainment', 'Activități', 'Activities'],
+  ['drinks', 'Băuturi', 'Drinks'],
+  ['merch', 'Merch', 'Merch'],
+];
+type Page = 'welcome' | 'lineup' | 'plan' | 'map' | 'group';
+function toggle(arr: string[], id: string) {
+  return arr.includes(id) ? arr.filter((i) => i !== id) : [...arr, id];
+}
+import { Brand } from '@/components/Wordmark';
+import { Cascade } from '@/components/Cascade';
+const photoIds = [12, 4, 6, 9, 5, 7, 15, 3, 0, 8, 13, 1, 10, 2, 11, 14];
+function photo(a: ArtistSet) {
+  const id = photoIds[MOCK_LINEUP.findIndex((s) => s.id === a.id)] ?? 0;
+  return <img alt="" className="act-photo" src={'/sets/' + id + '.jpg'} width={104} height={86} />;
 }
 
 export function LineupOnboardingPage() {
-  const motionKit = useBrandMotion();
-  const lineupRoadRef = useRef<HTMLElement | null>(null);
-
+  const reduced = useReducedMotion();
   const [initialCrew] = useState(initOrRestoreCrewId);
   const [crewId, setCrewId] = useState<string>(initialCrew.crewId);
 
@@ -92,16 +78,6 @@ export function LineupOnboardingPage() {
     hasStageDelays,
   } = useFestivalStore(crewId);
 
-  const [activeStage, setActiveStage] = useState<StageFilter>('Toate scenele');
-  const [step, setStep] = useState<'select' | 'schedule' | 'map'>('select');
-  const [activeWindow, setActiveWindow] = useState<ActiveWindowContext | null>(
-    null,
-  );
-  const [focusedMapVenueId, setFocusedMapVenueId] = useState<string | null>(
-    null,
-  );
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [passesDrawerOpen, setPassesDrawerOpen] = useState(false);
   const [plannerOpen, setPlannerOpen] = useState(false);
 
   // Join-by-code state inside settings sheet
@@ -123,16 +99,6 @@ export function LineupOnboardingPage() {
       // Ignore transient initial network error
     });
   }, [hydrated, snapshot.crews, crewId]);
-
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSettingsOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [settingsOpen]);
-
   const effectiveCrew: CrewProfile = useMemo(
     () =>
       myCrew ?? {
@@ -155,88 +121,103 @@ export function LineupOnboardingPage() {
     [myCrew, crewId],
   );
 
-  const selectedIds = effectiveCrew.mustSeeSetIds;
-  const groupSize = effectiveCrew.groupSize;
-  const concertBufferMinutes = effectiveCrew.bufferMinutes;
-
-  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-
-  const effectiveLineup = snapshot.effectiveLineup;
-
-  const selectedArtists = useMemo<ArtistSet[]>(
-    () => effectiveLineup.filter((a) => selectedIdSet.has(a.id)),
-    [effectiveLineup, selectedIdSet],
+  const picks = effectiveCrew.mustSeeSetIds,
+    groupSize = effectiveCrew.groupSize,
+    buffer = effectiveCrew.bufferMinutes;
+  const artists = snapshot.effectiveLineup,
+    venues = snapshot.venues;
+  const delays = Object.fromEntries(artists.map((a) => [a.id, a.appliedDelayMinutes]));
+  const busy = !hydrated;
+  const [budget, setBudget] = useState(() => loadSessionNumber('spend', 60, 0, 500));
+  const [likes, setLikes] = useState(() =>
+    interests.filter(([id]) => loadSessionNumber(id, 1, 0, 1)).map(([id]) => id),
   );
-
-  const overlappingIds = useMemo(
-    () => findOverlappingIds(selectedArtists),
-    [selectedArtists],
-  );
-
-  const filteredLineup = useMemo(
-    () =>
-      activeStage === 'Toate scenele'
-        ? effectiveLineup
-        : effectiveLineup.filter((a) => a.stage === activeStage),
-    [effectiveLineup, activeStage],
-  );
-
-  const groupedByHour = useMemo(() => {
-    const groups: Array<{ hourKey: number; label: string; sets: typeof filteredLineup }> =
-      [];
-    for (const set of filteredLineup) {
-      const hourKey = Math.floor(set.startMinutes / 60);
-      const existing = groups[groups.length - 1];
-      if (existing && existing.hourKey === hourKey) {
-        existing.sets.push(set);
-      } else {
-        groups.push({
-          hourKey,
-          label: getHourBucketLabel(set.startMinutes),
-          sets: [set],
-        });
-      }
+  const [english, setEnglish] = useState(() => localStorage.getItem('sr-lang') === 'en');
+  const t = (ro: string, en: string) => (english ? en : ro);
+  const startPage = (): Page => {
+    const hash = location.hash.slice(1);
+    return hash === 'lineup' ||
+      hash === 'plan' ||
+      hash === 'map' ||
+      hash === 'group' ||
+      hash === 'welcome'
+      ? hash
+      : picks.length
+        ? 'plan'
+        : 'welcome';
+  };
+  const [page, setPage] = useState<Page>(startPage);
+  const exploring = page === 'welcome' || page === 'lineup';
+  const lineupRef = useRef<HTMLElement>(null);
+  const [inLineup, setInLineup] = useState(page === 'lineup');
+  const smooth = useRef(false);
+  function jump(next: Page, animate: boolean) {
+    const target = lineupRef.current;
+    const header = document.querySelector('.fan .sr-header');
+    const top =
+      next === 'lineup' && target
+        ? target.getBoundingClientRect().top + window.scrollY - (header?.clientHeight ?? 0)
+        : 0;
+    window.scrollTo({ top, behavior: animate && !reduced ? 'smooth' : 'instant' });
+  }
+  useLayoutEffect(() => {
+    jump(page, smooth.current);
+    smooth.current = false;
+  }, [page]);
+  useEffect(() => {
+    const old = history.scrollRestoration;
+    history.scrollRestoration = 'manual';
+    function back() {
+      const next = startPage();
+      if (next === page) jump(next, false);
+      else setPage(next);
     }
-    return groups;
-  }, [filteredLineup]);
+    const spy = () => {
+      const el = lineupRef.current;
+      if (el) setInLineup(el.getBoundingClientRect().top < innerHeight * 0.55);
+    };
+    spy();
+    window.addEventListener('scroll', spy, { passive: true });
+    window.addEventListener('popstate', back);
+    return () => {
+      history.scrollRestoration = old;
+      window.removeEventListener('scroll', spy);
+      window.removeEventListener('popstate', back);
+    };
+  }, [page, reduced]);
+  const [stage, setStage] = useState('Toate scenele');
+  const [drawer, setDrawer] = useState(false);
+  const [winId, setWinId] = useState<string>();
+  const [focus, setFocus] = useState<string>();
+  const [error, setError] = useState('');
+  const selected = artists.filter((a) => picks.includes(a.id));
+  const { entries, freeWindows, overlappingIds } = buildScheduleTimeline(selected, buffer);
+  const win = freeWindows.find((w) => w.id === winId);
 
-  const totalPassCount =
-    myBookings.length + myFlowPasses.length + myStandbyRequests.length;
-  const hasPendingOffer = myPendingEscrows.length > 0;
-
-  const toggleArtist = (id: string) => {
-    const nextIds = selectedIdSet.has(id)
-      ? selectedIds.filter((item) => item !== id)
-      : [...selectedIds, id];
-    void sendFestivalCommand({
-      type: 'UPSERT_CREW',
-      crewId,
-      mustSeeSetIds: nextIds,
-    }).catch(() => {
-      // Ignore
-    });
-  };
-
-  const updateGroupSize = (nextSize: number) => {
-    void sendFestivalCommand({
-      type: 'UPSERT_CREW',
-      crewId,
-      groupSize: nextSize,
-    }).catch(() => {
-      // Ignore
-    });
-  };
-
-  const updateBuffer = (nextBuf: number) => {
-    void sendFestivalCommand({
-      type: 'UPSERT_CREW',
-      crewId,
-      bufferMinutes: nextBuf,
-    }).catch(() => {
-      // Ignore
-    });
-  };
-
+  const passCount = myBookings.length + myFlowPasses.length + myStandbyRequests.length;
+  useEffect(() => {
+    document.documentElement.lang = english ? 'en' : 'ro';
+    localStorage.setItem('sr-lang', english ? 'en' : 'ro');
+  }, [english]);
+  useEffect(() => {
+    saveSessionNumber('spend', budget);
+    interests.forEach(([id]) => saveSessionNumber(id, Number(likes.includes(id))));
+  }, [budget, likes]);
+  function go(next: Page) {
+    if (next !== page) history.pushState(null, '', '#' + next);
+    setError('');
+    if (next === page) {
+      jump(next, true);
+      return;
+    }
+    smooth.current = exploring && (next === 'welcome' || next === 'lineup');
+    setPage(next);
+  }
+  function map(w?: FreeWindow, venue?: string) {
+    setWinId(w?.id);
+    setFocus(venue);
+    go('map');
+  }
   const updateOriginZone = (zoneId: FestivalZoneId) => {
     void sendFestivalCommand({
       type: 'UPSERT_CREW',
@@ -258,15 +239,15 @@ export function LineupOnboardingPage() {
         joinCode: code,
       });
       if (res.ok && res.crew) {
+        setFocus(undefined);
+        setWinId(undefined);
         setCrewId(res.crew.id);
         persistActiveCrewId(res.crew.id);
         setJoinCodeInput('');
         setJoinCodeFeedback(`Conectat la ${res.crew.name} (${res.crew.joinCode})!`);
       }
     } catch (err) {
-      setJoinCodeFeedback(
-        err instanceof Error ? err.message : 'Codul nu a fost găsit.',
-      );
+      setJoinCodeFeedback(err instanceof Error ? err.message : 'Codul nu a fost găsit.');
     }
   };
 
@@ -277,12 +258,14 @@ export function LineupOnboardingPage() {
         crewId: targetCrewId,
       });
       if (res.ok && res.crew) {
+        setFocus(undefined);
+        setWinId(undefined);
         setCrewId(res.crew.id);
         persistActiveCrewId(res.crew.id);
         setJoinCodeFeedback(`Comutat pe ${res.crew.name} (${res.crew.joinCode}).`);
       }
     } catch {
-      // Ignore
+      setJoinCodeFeedback(t('Nu am putut actualiza grupul.', 'Could not change group.'));
     }
   };
 
@@ -296,196 +279,146 @@ export function LineupOnboardingPage() {
         claimHuman: true,
       });
       if (res.ok && res.crew) {
+        setFocus(undefined);
+        setWinId(undefined);
         setCrewId(res.crew.id);
         persistActiveCrewId(res.crew.id);
         setJoinCodeFeedback(`Grup nou creat (${res.crew.joinCode})!`);
       }
     } catch {
-      // Ignore
+      setJoinCodeFeedback(t('Nu am putut actualiza grupul.', 'Could not change group.'));
     }
   };
 
-  const openSchedule = () => {
-    setStep('schedule');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const backToSelector = () => {
-    setStep('select');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const openMapFromWindow = (win: FreeWindow) => {
-    setFocusedMapVenueId(null);
-    setActiveWindow({
-      id: win.id,
-      startHHMM: win.startHHMM,
-      endHHMM: win.endHHMM,
-      targetArrivalHHMM: win.targetArrivalHHMM,
-      startMinutes: win.startMinutes,
-      targetArrivalMinutes: win.endMinutes - win.bufferMinutes,
-      rawGapMinutes: win.rawGapMinutes,
-      usableBudgetMinutes: win.usableBudgetMinutes,
-      bufferMinutes: win.bufferMinutes,
-      directStageWalkMinutes: win.directStageWalkMinutes,
-      netFreeAfterWalkMinutes: win.netFreeAfterWalkMinutes,
-      isShortPromenadeGap: win.isShortPromenadeGap,
-      fromStage: win.fromStage,
-      toStage: win.toStage,
-      fromArtist: win.fromArtist,
-      toArtist: win.toArtist,
-    });
-    setStep('map');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const openMapFreely = () => {
-    setFocusedMapVenueId(null);
-    setActiveWindow(null);
-    setStep('map');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const focusVenueOnMap = (venueId: string) => {
-    setFocusedMapVenueId(venueId);
-    setStep('map');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleAgentUiDirectives = (directives: AgentUiDirectives) => {
-    if (
-      directives.activeTab === 'map' ||
-      (directives.focusVenueIds && directives.focusVenueIds.length > 0)
-    ) {
-      setActiveWindow(null);
+  function update(patch: Partial<Pick<CrewProfile, 'groupSize' | 'bufferMinutes' | 'mustSeeSetIds'>>) {
+    void sendFestivalCommand({ type: 'UPSERT_CREW', crewId, ...patch })
+      .then((res) => {
+        if (!res.ok) setError(res.error || 'Actualizare nereușită');
+      })
+      .catch(() => setError('Verifică conexiunea și încearcă din nou.'));
+  }
+  function choose(a: ArtistSet) {
+    update({ mustSeeSetIds: toggle(picks, a.id) });
+  }
+  function handleAgentUiDirectives(d: AgentUiDirectives) {
+    if (d.focusVenueIds?.length || d.activeTab === 'map') map(undefined, d.focusVenueIds?.[0]);
+    else if (d.activeTab) go(d.activeTab === 'select' ? 'lineup' : 'plan');
+    if (d.openPassesDrawer) setDrawer(true);
+    if (d.activeTab || d.openPassesDrawer || d.focusVenueIds?.length) setPlannerOpen(false);
+  }
+  useEffect(() => {
+    if (!drawer && !plannerOpen) return;
+    const previous = document.activeElement;
+    const dialog = document.querySelector<HTMLElement>('.sr-alert [role=dialog]');
+    dialog?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    function tab(e: KeyboardEvent) {
+      if (e.key !== 'Tab' || !dialog) return;
+      const controls = dialog.querySelectorAll<HTMLElement>(
+        'button:not(:disabled),input:not(:disabled),a[href],textarea',
+      );
+      const first = controls[0],
+        last = controls[controls.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last?.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first?.focus();
+      }
     }
-    if (directives.focusVenueIds && directives.focusVenueIds.length > 0) {
-      setFocusedMapVenueId(directives.focusVenueIds[0]);
-    }
-    if (directives.activeTab) {
-      setStep(directives.activeTab);
-    }
-    if (directives.openPassesDrawer) {
-      setPassesDrawerOpen(true);
-    }
-  };
-
-  const stepIndex = step === 'select' ? 0 : step === 'schedule' ? 1 : 2;
-  const activeOverridesList = Object.values(snapshot.stageOverrides);
-
+    document.addEventListener('keydown', tab);
+    return () => {
+      document.removeEventListener('keydown', tab);
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    };
+  }, [drawer, plannerOpen]);
+  const nav = [
+    ['lineup', 'Lineup', Music2],
+    ['plan', t('Program', 'Schedule'), CalendarDays],
+    ['map', t('Hartă', 'Map'), MapIcon],
+    ['group', t('Grup', 'Group'), Users],
+  ] as const;
+  const current = exploring ? (inLineup ? 'lineup' : 'welcome') : page;
+  const lang = (
+    <button
+      className="sr-lang"
+      onClick={() => setEnglish(!english)}
+      aria-label={t('Switch to English', 'Schimbă în română')}
+    >
+      <Globe2 size={17} />
+      {english ? 'RO' : 'EN'}
+    </button>
+  );
+  const signup = (
+    <button className="sr-action" onClick={() => go('lineup')}>
+      {t('Creează-ți programul', 'Build your schedule')}
+      <ArrowRight size={21} />
+    </button>
+  );
+  const warning = error && (
+    <p role="alert" className="sr-warning">
+      {error}
+    </p>
+  );
   return (
-    <div className="min-h-dvh overflow-x-clip text-ink">
-      <RoadWipe trigger={step} />
-      <PaperTicker />
+    <div className={'sr fan ' + (exploring ? 'sr-intro' : 'sr-app')} data-view={current}>
+      <header className="sr-header">
+        <button onClick={() => go('welcome')}>
+          <Brand />
+        </button>
+        <nav aria-label={t('Navigare', 'Navigation')}>
+          {nav.map(([dest, label, Icon]) => (
+            <button
+              key={dest}
+              aria-current={current === dest ? 'page' : undefined}
+              onClick={() => (dest === 'map' ? map() : go(dest))}
+            >
+              <Icon size={18} />
+              {label}
+              {current === dest && (
+                <motion.span
+                  aria-hidden="true"
+                  layoutId="page-position"
+                  className="page-position"
+                  transition={
+                    reduced ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 35 }
+                  }
+                />
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="sr-tools">
+          <button
+            id="open-ai-planner-bar-btn"
+            data-testid="open-ai-planner-bar-btn"
+            className="quick-plan"
+            aria-label="Plan rapid"
+            onClick={() => setPlannerOpen(true)}
+          >
+            <Sparkles size={18} />
+            <span>{t('Plan rapid', 'Quick plan')}</span>
+          </button>
+          {lang}
+          <button
+            className="sr-tickets"
+            onClick={() => setDrawer(true)}
+            aria-label={t('Biletele mele', 'My passes')}
+          >
+            <Ticket size={19} />
+            <span>{t('Bilete', 'Passes')}</span>
+            {passCount > 0 && <b>{passCount}</b>}
+          </button>
+        </div>
+      </header>
 
-      {/* Desktop halftone road margins */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-y-0 left-[max(2rem,calc(50%-28rem))] hidden w-12 lg:block"
-      >
-        <div className="road-spine absolute inset-0 opacity-85" />
-      </div>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-y-0 right-[max(2rem,calc(50%-28rem))] hidden w-12 lg:block"
-      >
-        <div className="road-spine absolute inset-0 opacity-85" />
-      </div>
-
-      <main className="relative mx-auto min-h-dvh w-full max-w-md overflow-x-clip px-4 md:max-w-lg">
-        {/* Persistent Top Header */}
-        <header className="pt-[max(0.85rem,env(safe-area-inset-top))] pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <LogoSticker
-                width={108}
-                className="h-auto w-[70px] shrink-0 sm:w-[110px]"
-              />
-              {/* Live ticking Festival Clock Pill */}
-              <span
-                data-testid="fan-live-clock"
-                className={cn(
-                  'inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border-2 border-ink px-2 font-mono text-[11px] font-bold tabular-nums sm:min-h-[36px] sm:px-2.5 sm:text-[12px]',
-                  hasStageDelays ? 'bg-pink-soft text-ink' : 'bg-paper text-ink',
-                )}
-                title="Ora curentă în festival"
-              >
-                <IconClock size={12} className="text-ultramarine" />
-                <span>{liveClock.hhmm}</span>
-              </span>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              <FanPassesHeaderButton
-                totalCount={totalPassCount}
-                hasPendingOffer={hasPendingOffer}
-                onClick={() => setPassesDrawerOpen(true)}
-              />
-
-              <button
-                type="button"
-                id="trip-settings-btn"
-                onClick={() => setSettingsOpen(true)}
-                aria-haspopup="dialog"
-                aria-expanded={settingsOpen}
-                className="sticker inline-flex min-h-[44px] shrink-0 items-center gap-1 bg-paper px-2 text-[11.5px] font-bold whitespace-nowrap text-ink transition-transform active:scale-95 cursor-pointer sm:px-3 sm:text-[13px]"
-              >
-                <IconUsers size={13} className="text-ultramarine" />
-                <span
-                  id="selected-group-size-readout"
-                  className="font-mono tabular-nums"
-                >
-                  {groupSize}p
-                </span>
-                <span aria-hidden="true" className="text-ink-3">
-                  ·
-                </span>
-                <span className="font-mono text-[11px] font-extrabold text-pink-deep">
-                  {effectiveCrew.joinCode}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* Concise 1-line heads-up if a stage has an active live delay */}
-          {activeOverridesList.length > 0 ? (
-            <div className="mt-2.5 rounded-[10px] border-[1.5px] border-ink bg-pink-soft px-3 py-1.5 text-[12px] font-bold text-ink">
-              Orar actualizat live:{' '}
-              {activeOverridesList
-                .map((ov) => ov.noteRo || ov.stage || ov.setId)
-                .join(' · ')}
-            </div>
-          ) : null}
-
-          {/* Always-unlocked 3-tab RoadProgress: Lineup · Program · Hartă 3D */}
-          <div className="mt-3.5">
-            <RoadProgress
-              current={stepIndex}
-              steps={[
-                {
-                  id: 'lineup',
-                  label: 'Lineup',
-                  enabled: true,
-                  onSelect: backToSelector,
-                },
-                {
-                  id: 'program',
-                  label: 'Program',
-                  enabled: true,
-                  onSelect: openSchedule,
-                },
-                {
-                  id: 'harta',
-                  label: 'Hartă 3D',
-                  enabled: true,
-                  onSelect: openMapFreely,
-                },
-              ]}
-            />
-          </div>
-        </header>
-
-        {/* Effortless Quick Agree/Refuse Notifications & Biletele Mele Drawer */}
+      {!exploring && (
+        <div className="sr-demo" data-testid="fan-live-clock">
+          {t('Simulare', 'Simulation')} · {liveClock.hhmm}{' '}
+          {hasStageDelays && t('· Întârzieri', '· Delays')}
+        </div>
+      )}
+      <div className="sr-alert">
         <FanQuickNotificationsAndPasses
           crewId={crewId}
           snapshot={snapshot}
@@ -493,402 +426,516 @@ export function LineupOnboardingPage() {
           myFlowPasses={myFlowPasses}
           myStandbyRequests={myStandbyRequests}
           myPendingEscrows={myPendingEscrows}
-          drawerOpen={passesDrawerOpen}
-          onCloseDrawer={() => setPassesDrawerOpen(false)}
-          onFocusVenueOnMap={focusVenueOnMap}
+          drawerOpen={drawer}
+          onCloseDrawer={() => setDrawer(false)}
+          onExplore={() => {
+            setDrawer(false);
+            map();
+          }}
+          onFocusVenueOnMap={(id) => {
+            setDrawer(false);
+            map(undefined, id);
+          }}
         />
+        <FanPlannerSheet
+          crewId={crewId}
+          open={plannerOpen}
+          onOpenChange={setPlannerOpen}
+          onUiDirectives={handleAgentUiDirectives}
+        />
+      </div>
+      {exploring && (
+        <div className="cascade-run">
+          <section className="sr-poster">
+            <div className="sr-hero">
+              <Cascade />
+              <div className="sr-location">
+                <MapPin size={19} fill="currentColor" />
+                <b>NIBIRU</b> Costinești, RO
+              </div>
+              <div className="sr-invite">
+                <p>
+                  {t(
+                    'Alege artiștii și descoperă ce poți face între concerte.',
+                    'Pick your artists and discover what fits between sets.',
+                  )}
+                </p>
+                <div className="sr-actions">
+                  {signup}
+                  <button onClick={() => map()}>{t('Hartă 3D', '3D map')}</button>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="scroll-cue"
+                onClick={() => go('lineup')}
+                aria-label={t('Derulează la lineup', 'Scroll to lineup')}
+              >
+                <ArrowRight size={22} />
+              </button>
+            </div>
+            <section aria-label={t('Pe scenă', 'On stage')} className="sr-bill">
+              <div className="sr-featured">
+                {artists
+                  .filter((a) => a.isHeadliner)
+                  .slice(0, 3)
+                  .map((a) => (
+                    <button
+                      key={a.id}
+                      onClick={() => {
+                        if (!picks.includes(a.id)) choose(a);
+                        go('lineup');
+                      }}
+                    >
+                      {photo(a)}
+                      <span>
+                        <small>
+                          {a.startHHMM} – {a.endHHMM}
+                        </small>
+                        <strong>{a.artistName}</strong>
+                      </span>
+                      {picks.includes(a.id) ? <Check /> : <Plus />}
+                    </button>
+                  ))}
+              </div>
+            </section>
+          </section>
+        </div>
+      )}
+      {exploring && (
+        <main className="sr-main lineup-section" ref={lineupRef}>
+          {hydrated && (
+            <small className="demo-caption">
+              {t('Simulare · date demonstrative', 'Simulation · demo data')}
+            </small>
+          )}
+          <h1>{t('Pe cine vrei să vezi?', 'Who do you want to see?')}</h1>
+          <p>
+            {t(
+              'Alege cel puțin doi artiști pentru a găsi pauze între concerte.',
+              'Pick at least two artists to find breaks between sets.',
+            )}
+          </p>
+          <div className="sr-layout">
+            <section>
+              <div className="sr-options">
+                {STAGE_FILTERS.map((s, i) => (
+                  <button key={s} aria-pressed={stage === s} onClick={() => setStage(s)}>
+                    {i ? s : t('Toate', 'All')}
+                  </button>
+                ))}
+              </div>
+              {artists
+                .filter((a) => stage === STAGE_FILTERS[0] || stage === a.stage)
+                .map((a) => (
+                  <button
+                    key={a.id}
+                    className="sr-act"
+                    aria-pressed={picks.includes(a.id)}
+                    onClick={() => choose(a)}
+                  >
+                    {photo(a)}
+                    <time>
+                      {a.startHHMM}
+                      <small>{a.endHHMM}</small>
+                    </time>
+                    <span>
+                      <strong>{a.artistName}</strong>
+                      <small>
+                        {a.stage} · {a.genre}
+                      </small>
+                      {!!delays?.[a.id] && (
+                        <small className="sr-warning">
+                          {delays[a.id] > 0 ? '+' : '−'}
+                          {Math.abs(delays[a.id])} min
+                        </small>
+                      )}
+                      {overlappingIds.has(a.id) && (
+                        <small className="sr-warning">{t('Suprapunere', 'Time conflict')}</small>
+                      )}
+                    </span>
+                    {picks.includes(a.id) ? <Check /> : <Plus />}
+                  </button>
+                ))}
+            </section>
+            <aside className="sr-panel">
+              <h2>{t('Preferințe', 'Preferences')}</h2>
+              <label>
+                {t('Persoane', 'People')}
+                <select value={groupSize} onChange={(e) => update({ groupSize: +e.target.value })}>
+                  {Array.from({ length: 20 }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      {i ? i + 1 : t('Doar eu', 'Just me')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button className="sr-link" onClick={() => go('group')}>
+                <Users size={16} />
+                {myCrew
+                  ? t('Grup ', 'Group ') + myCrew.joinCode
+                  : t('Creează sau intră într-un grup', 'Create or join a group')}
+                <ChevronRight size={16} />
+              </button>
+              <label>
+                {t('Ajung la scenă cu', 'Arrive early by')}
+                <select value={buffer} onChange={(e) => update({ bufferMinutes: +e.target.value })}>
+                  {Array.from(new Set([5, 10, 15, 20, 25, 30, buffer]))
+                    .sort((a, b) => a - b)
+                    .map((n) => (
+                      <option key={n} value={n}>
+                        {n} min
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                {t('Buget / oprire / persoană', 'Budget per stop per person')}
+                <select value={budget} onChange={(e) => setBudget(+e.target.value)}>
+                  {[0, 25, 40, 60, 100, 150, 500].map((n) => (
+                    <option key={n} value={n}>
+                      {n} lei
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p>{t('În pauze mă interesează', 'During breaks I like')}</p>
+              <div className="sr-options">
+                {interests.map(([id, ro, en]) => (
+                  <button
+                    key={id}
+                    aria-pressed={likes.includes(id)}
+                    onClick={() => setLikes(toggle(likes, id))}
+                  >
+                    {t(ro, en)}
+                  </button>
+                ))}
+              </div>
+              <div className="sr-submit">
+                {warning}
+                <button
+                  className="sr-prefs"
+                  aria-label={t('Preferințe', 'Preferences')}
+                  onClick={() =>
+                    document
+                      .querySelector('.sr-panel select:not(:disabled)')
+                      ?.scrollIntoView({ block: 'center' })
+                  }
+                >
+                  <SlidersHorizontal size={20} />
+                </button>
+                <button
+                  className="sr-action"
+                  disabled={!picks.length || busy}
+                  onClick={() => go('plan')}
+                >
+                  {t('Vezi programul meu', 'View schedule')} ({picks.length}) <ArrowRight size={20} />
+                </button>
+              </div>
+            </aside>
+          </div>
+        </main>
+      )}
+      {page === 'plan' && (
+        <main className="sr-main sr-plan">
+          <h1>{t('Programul meu', 'My schedule')}</h1>
+          {passCount > 0 && (
+            <div className="daily-passes">
+              <button className="sr-link" onClick={() => setDrawer(true)}>
+                <Ticket size={17} />
+                {t('Bilete și rezervări', 'Tickets and bookings')} ({passCount}){' '}
+                <ChevronRight size={16} />
+              </button>
+              {myBookings.map((b) => {
+                const session = snapshot.sessions[b.sessionId];
+                return (
+                  <button key={b.id} onClick={() => setDrawer(true)}>
+                    {session?.startHHMM} – {session?.endHHMM} · {b.venueName}
+                    {b.scheduleWarningRo && <small className="sr-warning">{b.scheduleWarningRo}</small>}
+                  </button>
+                );
+              })}
+              {myFlowPasses.map((pass) => (
+                <button key={pass.id} onClick={() => map()}>
+                  {pass.stops.map((stop) => stop.venueName).join(' → ')} ↗
+                </button>
+              ))}
+            </div>
+          )}
 
-        {/* Active Page View */}
-        {step === 'map' ? (
-          <Suspense key="map-explorer-view" fallback={<MapLoading />}>
+          {warning}
+          {!selected.length ? (
+            <>
+              <p>
+                {t(
+                  'Începe cu artiștii pe care vrei să îi vezi.',
+                  'Start with the artists you want to see.',
+                )}
+              </p>
+              {signup}
+              <section className="first-picks">
+                {artists
+                  .filter((a) => a.isHeadliner)
+                  .map((a) => (
+                    <button
+                      key={a.id}
+                      onClick={() => {
+                        choose(a);
+                        go('lineup');
+                      }}
+                    >
+                      {photo(a)}
+                      <span>
+                        <small>
+                          {a.startHHMM} · {a.stage}
+                        </small>
+                        <strong>{a.artistName}</strong>
+                      </span>
+                      <Plus size={25} />
+                    </button>
+                  ))}
+              </section>
+            </>
+          ) : (
+            <>
+              <div className="sr-details">
+                <Users size={18} />
+                {groupSize} <Clock3 size={18} />
+                {buffer} min{' '}
+                <button className="sr-link" onClick={() => go('lineup')}>
+                  {t('Modifică programul', 'Edit schedule')}
+                </button>
+              </div>
+              <div className="sr-layout">
+                <section className="plan-timeline">
+                  {entries.map((item) => {
+                    if (item.kind === 'concert') {
+                      const a = item.set;
+                      return (
+                        <div className="sr-act" key={a.id}>
+                          {photo(a)}
+                          <time>
+                            {a.startHHMM}
+                            <small>{a.endHHMM}</small>
+                          </time>
+                          <span>
+                            <strong>{a.artistName}</strong>
+                            <small>
+                              {a.stage}
+                              {!!delays?.[a.id] &&
+                                ' · ' + (delays[a.id] > 0 ? '+' : '') + delays[a.id] + ' min'}
+                            </small>
+                            {item.hasConflict && (
+                              <small className="sr-warning">
+                                {t('Se suprapune cu alt concert', 'Overlapping sets')}
+                              </small>
+                            )}
+                          </span>
+                          <button
+                            aria-label={t('Elimină ', 'Remove ') + a.artistName}
+                            disabled={busy}
+                            onClick={() => choose(a)}
+                          >
+                            <X size={19} />
+                          </button>
+                        </div>
+                      );
+                    }
+                    const w = item.window;
+                    const choices = suggestions(w, venues, groupSize, likes, budget);
+                    return (
+                      <article className="sr-break" key={w.id}>
+                        <h3>
+                          {w.isShortPromenadeGap
+                            ? t('Mergi direct la scenă', 'Head to the stage')
+                            : t('Pauză de ', 'Break · ') + w.usableBudgetMinutes + ' min'}
+                        </h3>
+                        <p>
+                          {w.toStage} · {t('sosire la', 'arrive by')} {w.targetArrivalHHMM} ·{' '}
+                          {w.directStageWalkMinutes} min {t('pe jos', 'walk')}
+                        </p>
+                        {w.netFreeAfterWalkMinutes < 0 && (
+                          <p className="sr-warning">
+                            {t('Pleacă mai devreme cu', 'Leave the previous set early by')}{' '}
+                            {-w.netFreeAfterWalkMinutes} min
+                          </p>
+                        )}
+                        {!w.isShortPromenadeGap && (
+                          <>
+                            {choices.slice(0, 2).map((o) => (
+                              <button
+                                key={o.venue.id}
+                                className="sr-option"
+                                onClick={() => map(w, o.venue.id)}
+                              >
+                                <span>
+                                  {o.venue.name}
+                                  <small>
+                                    {o.legAndOnwardTotal} min {t('în total', 'total')} · ~{o.cost} lei ·{' '}
+                                    {o.timing.queueWaitMinutes} min {t('la coadă', 'wait')}
+                                  </small>
+                                </span>
+                                <ChevronRight size={18} />
+                              </button>
+                            ))}
+                            {!choices.length && (
+                              <p>
+                                {venues.some((v) => v.isLive)
+                                  ? t(
+                                      'Nicio oprire disponibilă pentru aceste preferințe.',
+                                      'No stops fit your preferences.',
+                                    )
+                                  : t(
+                                      'Așteptăm timpii de la locații. Poți explora harta.',
+                                      'Waiting for venue updates. Explore the map in the meantime.',
+                                    )}
+                              </p>
+                            )}
+                            <button className="sr-link" onClick={() => map(w)}>
+                              <MapIcon size={18} />
+                              {t('Explorează pauza pe hartă', 'Explore this break on the map')}
+                            </button>
+                          </>
+                        )}
+                      </article>
+                    );
+                  })}
+                </section>
+                <aside className="sr-panel">
+                  <div className="plan-summary">
+                    {photo(selected[0])}
+                    <div>
+                      <small>
+                        {t('Primul concert', 'First set')} · {selected[0].stage}
+                      </small>
+                      <strong>
+                        {selected[0].startHHMM} / {selected[0].artistName}
+                      </strong>
+                    </div>
+                  </div>
+                  <h2>{t('Între concerte', 'Between sets')}</h2>
+                  <p>
+                    {t(
+                      'Recomandările includ drumul până la următoarea scenă. Prețurile sunt estimări demo.',
+                      'Recommendations include the walk to the next stage. Prices are demo estimates.',
+                    )}
+                  </p>
+                  {selected.length < 2 && (
+                    <button className="sr-link" onClick={() => go('lineup')}>
+                      {t('Adaugă încă un artist', 'Add another artist')} <Plus size={16} />
+                    </button>
+                  )}
+                  <button className="sr-action" onClick={() => map()}>
+                    {t('Deschide harta', 'Open map')}
+                    <MapIcon size={18} />
+                  </button>
+                  <button className="sr-link" onClick={() => go('group')}>
+                    <Users size={18} />
+                    {t('Planifică împreună', 'Plan together')}
+                  </button>
+                </aside>
+              </div>
+            </>
+          )}
+        </main>
+      )}
+      {page === 'group' && (
+        <main className="sr-main sr-group">
+          <div>
+            <h1>{t('Grupul meu', 'My group')}</h1>
+
+            <p>
+              {t(
+                'Trimite codul prietenilor. Artiștii, ruta și biletele se actualizează pentru întregul grup.',
+                'Share your code. Artists, routes and passes sync for everyone.',
+              )}
+            </p>
+            <button
+              className="sr-action"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(effectiveCrew.joinCode);
+                  setJoinCodeFeedback(t('Cod copiat', 'Copied'));
+                } catch {
+                  setJoinCodeFeedback(effectiveCrew.joinCode);
+                }
+              }}
+            >
+              {effectiveCrew.joinCode} · {t('Copiază', 'Copy')}
+            </button>
+            <label>
+              {t('Unde sunteți acum?', 'Where are you?')}
+              <select
+                value={effectiveCrew.originAnchorId}
+                onChange={(e) => updateOriginZone(e.target.value as FestivalZoneId)}
+              >
+                {FESTIVAL_ZONE_OPTIONS.map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.shortLabel}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="sr-link" onClick={() => go('lineup')}>
+              <Users size={18} />
+              {groupSize} · {buffer} min · {t('Modifică preferințele', 'Edit preferences')} →
+            </button>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleJoinByCode();
+              }}
+            >
+              <label>
+                {t('Ai primit un cod?', 'Have a code?')}
+                <input
+                  value={joinCodeInput}
+                  placeholder="NIB-XX"
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                />
+              </label>
+              <button className="sr-action" disabled={!joinCodeInput.trim()}>
+                {t('Intră în grup', 'Join group')}
+                <ArrowRight />
+              </button>
+            </form>
+            <p role="status">{joinCodeFeedback}</p>
+            <button className="sr-link" onClick={handleCreateFreshCrew}>
+              <Plus size={18} />
+              {t('Creează un grup nou', 'New group')}
+            </button>
+            <details>
+              <summary>Demo · {t('Schimbă grupul', 'Switch group')}</summary>
+              <select
+                aria-label="Grup"
+                value={crewId}
+                onChange={(e) => handleSwitchToCrew(e.target.value)}
+              >
+                {Object.values(snapshot.crews).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {c.joinCode}
+                  </option>
+                ))}
+              </select>
+            </details>
+          </div>
+          <GroupRoutes meet={selected} code={effectiveCrew.joinCode} english={english} />
+        </main>
+      )}
+      {page === 'map' && (
+        <main className="sr-map">
+          <Suspense fallback={<p>{t('Se încarcă harta…', 'Loading map…')}</p>}>
             <MapExplorerView
               crewId={crewId}
               crew={effectiveCrew}
-              windowContext={activeWindow}
-              initialFocusVenueId={focusedMapVenueId}
-              onOpenMyPasses={() => setPassesDrawerOpen(true)}
-              onBack={openSchedule}
+              windowContext={win ? { ...win, targetArrivalMinutes: win.endMinutes - buffer } : null}
+              initialFocusVenueId={focus}
+              onOpenMyPasses={() => setDrawer(true)}
+              onBack={() => go(picks.length ? 'plan' : 'lineup')}
             />
           </Suspense>
-        ) : step === 'schedule' ? (
-          <MyScheduleView
-            key="schedule-view"
-            selectedArtists={selectedArtists}
-            groupSize={groupSize}
-            concertBufferMinutes={concertBufferMinutes}
-            myBookings={myBookings}
-            myFlowPasses={myFlowPasses}
-            myStandbyRequests={myStandbyRequests}
-            sessions={snapshot.sessions}
-            onOpenPasses={() => setPassesDrawerOpen(true)}
-            onBack={backToSelector}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onExploreMapNow={openMapFreely}
-            onFillFreeWindow={openMapFromWindow}
-          />
-        ) : (
-          <motion.div
-            key="selector-view"
-            initial={false}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.25 }}
-            className="pb-28"
-          >
-            {/* Effortless 1-Tap AI Entry Card right at top */}
-            <section className="pt-2 pb-3">
-              <BubbleText
-                as="h1"
-                animate
-                delay={0.08}
-                stagger={0.022}
-                className="text-[36px] leading-[1.04] sm:text-[44px]"
-              >
-                Spune ce vrei să faci azi
-              </BubbleText>
-              <p className="mt-2 max-w-[38ch] text-[15px] leading-relaxed font-medium text-ink-2">
-                Alege-ți concertele mai jos sau spune-ne într-o propoziție câți
-                sunteți și ce vreți în pauză — ne ocupăm noi de rezervări și
-                coadă.
-              </p>
-
-              <button
-                type="button"
-                onClick={() => setPlannerOpen(true)}
-                className="road-sign sign-green mt-3.5 flex min-h-[52px] w-full items-center justify-between gap-3 px-4 text-left text-[14px] font-extrabold transition-transform hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <Sparkles className="h-5 w-5 shrink-0" strokeWidth={2.5} />
-                  <span>Scrie-ți planul și primește totul gata făcut</span>
-                </span>
-                <ArrowRight className="h-5 w-5 shrink-0" strokeWidth={3} />
-              </button>
-            </section>
-
-            {/* Stage filter tabs */}
-            <div className="sticky top-0 z-20 -mx-4 border-y-2 border-ink/15 bg-paper-bg/95 px-4 py-2.5 backdrop-blur-[2px]">
-              <div
-                role="tablist"
-                aria-label="Filtrează după scenă"
-                className="no-scrollbar -my-1.5 flex items-center gap-2 overflow-x-auto py-1.5 pl-0.5"
-              >
-                {STAGE_FILTERS.map((stage) => {
-                  const isActive = activeStage === stage;
-                  const selectedOnStage =
-                    stage === 'Toate scenele'
-                      ? selectedArtists.length
-                      : selectedArtists.filter((a) => a.stage === stage).length;
-                  const signTone =
-                    stage === 'Toate scenele' ? 'ink' : STAGE_BRAND[stage].tone;
-
-                  return (
-                    <button
-                      key={stage}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      id={`stage-filter-${stage.toLowerCase().replace(/\s+/g, '-')}`}
-                      onClick={() => setActiveStage(stage)}
-                      className={cn(
-                        'road-sign inline-flex min-h-[44px] shrink-0 items-center gap-2 px-3.5 text-[13px] font-extrabold tracking-[0.04em] uppercase transition-transform cursor-pointer active:scale-95',
-                        isActive
-                          ? `sign-${signTone} -translate-y-0.5`
-                          : 'sign-paper hover:bg-white',
-                      )}
-                    >
-                      <span>{stage === 'Toate scenele' ? 'Toate' : stage}</span>
-                      {selectedOnStage > 0 ? (
-                        <span
-                          className={cn(
-                            'inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 font-mono text-[11px] font-bold tabular-nums',
-                            isActive
-                              ? signTone === 'blue' || signTone === 'ink'
-                                ? 'bg-paper text-ink'
-                                : 'bg-ink text-paper'
-                              : 'bg-pink text-ink ring-[1.5px] ring-ink',
-                          )}
-                        >
-                          {selectedOnStage}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Lineup road */}
-            <section
-              ref={lineupRoadRef}
-              aria-label="Program concerte 16:00 – 03:00"
-              className="relative mt-5"
-            >
-              <div
-                aria-hidden="true"
-                className="road-spine absolute top-0 bottom-0 left-[6px] w-7 rounded-[5px]"
-              >
-                <ScrollRoadArrow containerRef={lineupRoadRef} />
-              </div>
-              <div className="space-y-6 pl-[58px]">
-                {groupedByHour.map((group) => (
-                  <div key={group.hourKey} className="space-y-5">
-                    <LaneDivider label={group.label} />
-                    <div className="space-y-5">
-                      {group.sets.map((artist) => (
-                        <div key={artist.id} className="space-y-1">
-                          <ArtistCard
-                            artist={artist}
-                            selected={selectedIdSet.has(artist.id)}
-                            hasConflict={overlappingIds.has(artist.id)}
-                            onToggle={toggleArtist}
-                          />
-                          {artist.overrideNoteRo ? (
-                            <p className="inline-flex items-center rounded-[6px] border border-ink bg-pink-soft px-2 py-0.5 font-mono text-[11px] font-bold text-ink">
-                              Orar live: {artist.overrideNoteRo}
-                            </p>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </motion.div>
-        )}
-      </main>
-
-      {/* Single Persistent Bottom Planner Bar + Conversational Sheet */}
-      <FanPlannerSheet
-        crewId={crewId}
-        open={plannerOpen}
-        onOpenChange={setPlannerOpen}
-        onUiDirectives={handleAgentUiDirectives}
-      />
-
-      {/* Group Settings, Shareable Crew Code & Quick Profile Switcher Sheet */}
-      <AnimatePresence>
-        {settingsOpen ? (
-          <motion.div
-            key="settings-sheet"
-            className="fixed inset-0 z-[60] flex items-end justify-center overflow-hidden overscroll-contain"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-          >
-            <button
-              type="button"
-              aria-label="Închide setările"
-              className="absolute inset-0 touch-none bg-ink/45 backdrop-blur-[1px] cursor-default"
-              onClick={() => setSettingsOpen(false)}
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="trip-settings-title"
-              className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[24px] bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink ring-2 ring-ink shadow-[0_-4px_0_0_var(--color-paper),0_-14px_30px_rgb(20_20_20/0.26)] md:mb-6 md:rounded-[18px]"
-              initial={motionKit.reduced ? { opacity: 0 } : { y: '100%' }}
-              animate={motionKit.reduced ? { opacity: 1 } : { y: 0 }}
-              exit={motionKit.reduced ? { opacity: 0 } : { y: '100%' }}
-              transition={motionKit.glide}
-            >
-              <div
-                aria-hidden="true"
-                className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-ink/20"
-              />
-
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2
-                    id="trip-settings-title"
-                    className="font-display text-[26px] leading-none text-ink"
-                  >
-                    Grupul Tău · {effectiveCrew.joinCode}
-                  </h2>
-                  <p className="mt-1 text-[13px] font-semibold text-ink-2">
-                    Trimite codul prietenilor ca să vedeți aceleași bilete
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(false)}
-                  aria-label="Închide"
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-full border-2 border-ink bg-paper-bg text-ink hover:bg-pink cursor-pointer active:scale-95"
-                >
-                  <X className="h-5 w-5" strokeWidth={3} />
-                </button>
-              </div>
-
-              {/* Group size */}
-              <div className="mt-5">
-                <p className="flex items-center gap-2 text-[15px] font-extrabold text-ink">
-                  <IconUsers size={18} className="text-ultramarine" />
-                  Câți sunteți în grup?
-                </p>
-                <div className="mt-2.5 grid grid-cols-4 gap-2">
-                  {GROUP_SIZE_OPTIONS.map((size) => {
-                    const active = groupSize === size;
-                    return (
-                      <button
-                        key={size}
-                        type="button"
-                        id={`group-size-btn-${size}`}
-                        aria-pressed={active}
-                        onClick={() => updateGroupSize(size)}
-                        className={cn(
-                          'min-h-[46px] rounded-[12px] border-2 font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
-                          active
-                            ? 'border-ink bg-pink text-ink shadow-[0_0_0_2px_var(--color-ultramarine)]'
-                            : 'border-ink/25 bg-paper-bg text-ink hover:border-ink hover:bg-white',
-                        )}
-                      >
-                        {size === 1 ? '1 (eu)' : size}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Current zone */}
-              <div className="mt-5">
-                <p className="flex items-center gap-2 text-[15px] font-extrabold text-ink">
-                  <IconPin size={18} className="text-arrow-deep" />
-                  Unde sunteți acum?
-                </p>
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  {FESTIVAL_ZONE_OPTIONS.map((z) => {
-                    const active = effectiveCrew.originAnchorId === z.id;
-                    return (
-                      <button
-                        key={z.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => updateOriginZone(z.id)}
-                        className={cn(
-                          'min-h-[42px] rounded-[10px] border-2 px-3 text-[13px] font-extrabold cursor-pointer',
-                          active
-                            ? 'border-ink bg-ultramarine text-paper'
-                            : 'border-ink/25 bg-paper-bg text-ink',
-                        )}
-                      >
-                        {z.shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Buffer minutes */}
-              <div className="mt-5">
-                <p className="flex items-center gap-2 text-[15px] font-extrabold text-ink">
-                  <IconClock size={18} className="text-pink-deep" />
-                  Cu cât timp înainte vrei să fii la scenă?
-                </p>
-                <div className="mt-2.5 grid grid-cols-5 gap-2">
-                  {BUFFER_OPTIONS.map((buf) => {
-                    const active = concertBufferMinutes === buf;
-                    return (
-                      <button
-                        key={buf}
-                        type="button"
-                        id={`buffer-btn-${buf}`}
-                        aria-pressed={active}
-                        onClick={() => updateBuffer(buf)}
-                        className={cn(
-                          'min-h-[46px] rounded-[12px] border-2 font-mono text-[15px] font-bold tabular-nums transition-transform active:scale-95 cursor-pointer',
-                          active
-                            ? 'border-ink bg-arrow text-ink shadow-[0_0_0_2px_var(--color-ink)]'
-                            : 'border-ink/25 bg-paper-bg text-ink hover:border-ink hover:bg-white',
-                        )}
-                      >
-                        {buf}m
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Join existing crew by code or switch profile */}
-              <div className="mt-5 rounded-[14px] border-2 border-ink/20 bg-paper-dim p-3.5">
-                <p className="text-[13px] font-extrabold text-ink">
-                  Ai codul unui prieten? (ex: NIB-P2)
-                </p>
-                <div className="mt-2 flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={joinCodeInput}
-                    onChange={(e) => setJoinCodeInput(e.target.value)}
-                    placeholder="NIB-XX"
-                    className="h-11 min-w-0 flex-1 rounded-[10px] border-2 border-ink bg-paper px-3 font-mono text-[16px] font-bold uppercase text-ink"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleJoinByCode()}
-                    className="road-sign sign-blue inline-flex h-11 shrink-0 items-center px-4 text-[13px] font-extrabold whitespace-nowrap cursor-pointer"
-                  >
-                    Intră în grup
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => void handleCreateFreshCrew()}
-                  className="road-sign sign-paper mt-2 inline-flex min-h-[42px] w-full items-center justify-center px-3 text-[12.5px] font-extrabold whitespace-nowrap cursor-pointer"
-                >
-                  Creează un grup nou
-                </button>
-
-                {/* Collapsible quick switcher across active crews with explicit demo caption */}
-                {Object.keys(snapshot.crews).length > 1 ? (
-                  <details className="mt-3 rounded-[10px] border border-dashed border-ink/30 bg-paper-bg p-2.5">
-                    <summary className="cursor-pointer text-[11.5px] font-extrabold text-ink-2">
-                      Pentru demo: comută rapid între grupuri pe același ecran
-                    </summary>
-                    <p className="mt-1 text-[11px] leading-snug font-semibold text-ink-2">
-                      Îți permite să preiei oricare alt grup din festival (ex: Grupul Plaza) ca să aprobi manual o rocadă fără al doilea telefon.
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {Object.values(snapshot.crews)
-                        .slice(0, 10)
-                        .map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => void handleSwitchToCrew(c.id)}
-                            className={cn(
-                              'rounded-[8px] border px-2 py-1 font-mono text-[11px] font-bold cursor-pointer',
-                              c.id === crewId
-                                ? 'border-ink bg-ink text-arrow'
-                                : 'border-ink/30 bg-paper text-ink',
-                            )}
-                          >
-                            {c.name} ({c.joinCode})
-                          </button>
-                        ))}
-                    </div>
-                  </details>
-                ) : null}
-
-                {joinCodeFeedback ? (
-                  <p className="mt-2 text-[12px] font-extrabold text-ultramarine">
-                    {joinCodeFeedback}
-                  </p>
-                ) : null}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(false)}
-                className="road-sign sign-green mt-5 inline-flex min-h-[50px] w-full items-center justify-center gap-2 text-[15px] font-extrabold cursor-pointer active:scale-[0.98]"
-              >
-                Salvează
-                <ArrowRight className="h-5 w-5" strokeWidth={3} />
-              </button>
-            </motion.div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+        </main>
+      )}
     </div>
   );
 }

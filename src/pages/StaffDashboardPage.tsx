@@ -1,16 +1,13 @@
+import { OperationsHeader } from '@/components/Operations';
 import { useMemo, useState } from 'react';
 import { Minus, Plus, Power, RotateCcw } from 'lucide-react';
 import type { FestivalStage } from '@/data/mockLineup';
-import {
-  CATEGORY_META,
-  CATEGORY_ORDER,
-  parseFestivalHHMMToMinutes,
-} from '@/data/mockVenues';
+import { CATEGORY_META, CATEGORY_ORDER, parseFestivalHHMMToMinutes } from '@/data/mockVenues';
 import { getRemainingSessionSeats } from '@/core/solver/feasibility';
 import { sendFestivalCommand, useFestivalStore } from '@/hooks/useFestivalStore';
 import { computeVenueTiming } from '@/utils/routeCalculator';
-import { BubbleText, FlipNumber, LogoSticker } from '@/components/brand/Brand';
-import { PaperBurst, PaperTicker } from '@/components/brand/PaperEffects';
+import { FlipNumber } from '@/components/brand/Brand';
+import { PaperBurst } from '@/components/brand/PaperEffects';
 import {
   CATEGORY_ICON,
   IconCalendar,
@@ -34,20 +31,10 @@ function DemoNote({ text }: { text: string }) {
   );
 }
 
-function Panel({
-  title,
-  children,
-  id,
-}: {
-  title: string;
-  children: React.ReactNode;
-  id?: string;
-}) {
+function Panel({ title, children, id }: { title: string; children: React.ReactNode; id?: string }) {
   return (
     <section id={id} className="sticker space-y-3 bg-paper p-4 text-ink">
-      <h2 className="text-[12px] font-extrabold tracking-[0.09em] text-ink-2 uppercase">
-        {title}
-      </h2>
+      <h2 className="text-[12px] font-extrabold tracking-[0.09em] text-ink-2 uppercase">{title}</h2>
       {children}
     </section>
   );
@@ -63,15 +50,7 @@ interface StepperRowProps {
   onChange: (next: number) => void;
 }
 
-function StepperRow({
-  id,
-  label,
-  hint,
-  value,
-  min,
-  max,
-  onChange,
-}: StepperRowProps) {
+function StepperRow({ id, label, hint, value, min, max, onChange }: StepperRowProps) {
   const clamp = (n: number) => Math.max(min, Math.min(max, Math.round(n)));
   return (
     <div className="rounded-[12px] bg-paper-dim p-3 text-ink">
@@ -80,9 +59,7 @@ function StepperRow({
           <label htmlFor={id} className="text-[13px] font-extrabold">
             {label}
           </label>
-          {hint ? (
-            <p className="mt-0.5 text-[11px] font-medium text-ink-2">{hint}</p>
-          ) : null}
+          {hint ? <p className="mt-0.5 text-[11px] font-medium text-ink-2">{hint}</p> : null}
         </div>
         <span className="font-mono text-[20px] leading-none font-bold">
           <FlipNumber value={value} />
@@ -126,9 +103,7 @@ function StepperRow({
 export function StaffDashboardPage() {
   const { snapshot, connected, liveClock } = useFestivalStore();
 
-  const [selectedVenueId, setSelectedVenueId] = useState<string | null>(
-    'music-video-booth-west',
-  );
+  const [selectedVenueId, setSelectedVenueId] = useState<string | null>('music-video-booth-west');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [opsFeedback, setOpsFeedback] = useState<{
     kind: 'ok' | 'err';
@@ -144,9 +119,7 @@ export function StaffDashboardPage() {
   const [delayMinutesInput, setDelayMinutesInput] = useState(15);
 
   // Walk-in size per session
-  const [walkInSizeBySession, setWalkInSizeBySession] = useState<
-    Record<string, number>
-  >({});
+  const [walkInSizeBySession, setWalkInSizeBySession] = useState<Record<string, number>>({});
 
   // Check-in verifier state
   const [checkInCode, setCheckInCode] = useState('');
@@ -163,10 +136,7 @@ export function StaffDashboardPage() {
     [venues, selectedVenueId],
   );
 
-  const liveCount = useMemo(
-    () => venues.filter((v) => v.isLive).length,
-    [venues],
-  );
+  const liveCount = useMemo(() => venues.filter((v) => v.isLive).length, [venues]);
 
   const venueSessions = useMemo(() => {
     if (!selectedVenue) return [];
@@ -179,8 +149,7 @@ export function StaffDashboardPage() {
     if (venueSessions.length === 0) return [];
     const filtered = venueSessions.filter(
       (s) =>
-        s.endMin >= snapshot.effectiveClockMin - 20 &&
-        s.startMin <= snapshot.effectiveClockMin + 135,
+        s.endMin >= snapshot.effectiveClockMin - 20 && s.startMin <= snapshot.effectiveClockMin + 135,
     );
     return filtered.length > 0 ? filtered : venueSessions.slice(0, 10);
   }, [venueSessions, snapshot.effectiveClockMin]);
@@ -219,10 +188,7 @@ export function StaffDashboardPage() {
     [snapshot.checkIns],
   );
 
-  const runOpsCommand = async (
-    key: string,
-    fn: () => Promise<{ messageRo?: string }>,
-  ) => {
+  const runOpsCommand = async (key: string, fn: () => Promise<{ messageRo?: string }>) => {
     if (busyAction) return;
     setBusyAction(key);
     setOpsFeedback(null);
@@ -296,18 +262,15 @@ export function StaffDashboardPage() {
   const geminiReady = Boolean(snapshot.opsConfig.geminiConfigured);
 
   return (
-    <div className="min-h-dvh overflow-x-clip pb-16 text-ink">
-      <PaperTicker />
+    <div className="sr staff-surface min-h-dvh overflow-x-clip pb-16 text-ink">
+      <OperationsHeader staff />
 
-      <main className="mx-auto w-full max-w-5xl space-y-5 px-4 pt-4">
+      <main className="mx-auto w-full max-w-[1440px] space-y-5 px-4 pt-4">
         {/* Top Brand & Sync Header */}
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <LogoSticker width={128} />
             <div>
-              <BubbleText as="h1" className="text-[28px] leading-none sm:text-[34px]">
-                Consolă Operațională &amp; Solver
-              </BubbleText>
+              <h1>Control festival</h1>
               <p className="mt-1 font-mono text-[12px] font-bold text-ink-2">
                 {liveCount}/{venues.length} LOCAȚII LIVE · CEAS {liveClock.hhmmss}
               </p>
@@ -318,14 +281,10 @@ export function StaffDashboardPage() {
             <span
               className={cn(
                 'stamp text-[11px]',
-                geminiReady
-                  ? 'stamp-green'
-                  : 'border-ink bg-paper-dim text-ink',
+                geminiReady ? 'stamp-green' : 'border-ink bg-paper-dim text-ink',
               )}
             >
-              {geminiReady
-                ? 'GEMINI 3.8 FLASH ACTIV'
-                : 'AI: MOD LOCAL DETERMINIST'}
+              {geminiReady ? 'GEMINI 3.8 FLASH ACTIV' : 'AI: MOD LOCAL DETERMINIST'}
             </span>
             <span
               data-testid="staff-sse-badge"
@@ -334,28 +293,20 @@ export function StaffDashboardPage() {
                 connected ? 'stamp-green' : 'border-ink bg-pink-soft text-ink',
               )}
             >
-              <LiveBeacon
-                live={connected}
-                className={connected ? 'bg-ink' : 'bg-pink-deep'}
-              />
+              <LiveBeacon live={connected} className={connected ? 'bg-ink' : 'bg-pink-deep'} />
               <span>{connected ? 'LIVE SYNC' : 'SYNC...'}</span>
             </span>
           </div>
         </header>
 
         {!geminiReady ? (
-          <div
-            data-testid="staff-gemini-demo-setup-note"
-            className="rounded-[12px] border-2 border-dashed border-ink/40 bg-paper px-4 py-2.5 text-[12.5px] leading-snug font-semibold text-ink-2"
-          >
-            <strong className="font-extrabold text-ink">
-              Pentru demo (cheie Gemini API):
-            </strong>{' '}
-            adaugă <code className="font-mono font-bold text-ink">GEMINI_API_KEY=cheia_ta</code> în fișierul{' '}
-            <code className="font-mono font-bold text-ink">.env.local</code> din rădăcina proiectului (fișierul este deja inclus în{' '}
-            <code className="font-mono font-bold text-ink">.gitignore</code> și nu se urcă pe GitHub). Serverul detectează cheia automat fără restart și comută din modul local determinist pe{' '}
-            <strong className="text-ink">Gemini 3.8 Flash</strong>.
-          </div>
+          <details className="ops-config" data-testid="staff-gemini-demo-setup-note">
+            <summary>Configurare Gemini</summary>
+            <p>
+              Pentru planificare cu Gemini, setează GEMINI_API_KEY în .env.local pe server. În lipsa
+              cheii, planificatorul folosește regulile locale.
+            </p>
+          </details>
         ) : null}
 
         {opsFeedback ? (
@@ -363,93 +314,85 @@ export function StaffDashboardPage() {
             role={opsFeedback.kind === 'err' ? 'alert' : 'status'}
             className={cn(
               'rounded-[12px] border-2 border-ink px-4 py-2.5 text-[13px] font-extrabold',
-              opsFeedback.kind === 'ok'
-                ? 'bg-arrow-soft text-ink'
-                : 'bg-pink-soft text-ink',
+              opsFeedback.kind === 'ok' ? 'bg-arrow-soft text-ink' : 'bg-pink-soft text-ink',
             )}
           >
             {opsFeedback.text}
           </div>
         ) : null}
 
+        <nav className="ops-shortcuts">
+          {[
+            ['ops-clock-panel', 'Ceas'],
+            ['ops-stage-delays-panel', 'Scene'],
+            ['ops-checkin-panel', 'Check-in'],
+            ['ops-escrows-panel', 'Schimburi'],
+            ['ops-venue-list', 'Locații'],
+            ['ops-solver-traces-panel', 'Decizii'],
+          ].map(([id, label]) => (
+            <a key={id} href={'#' + id}>
+              {label}
+            </a>
+          ))}
+        </nav>
         {/* 1. Sponsor Attribution & Redistribution KPI Strip */}
         <section
           aria-label="Indicatori Live Redistribuire și Prezență"
           className="grid grid-cols-2 gap-2.5 sm:grid-cols-5"
         >
           <div className="road-sign sign-paper p-3">
-            <p className="text-[11px] font-extrabold text-ink-2 uppercase">
-              Locuri Rezervate
-            </p>
+            <p className="text-[11px] font-extrabold text-ink-2 uppercase">Locuri Rezervate</p>
             <p
               data-testid="kpi-booked-seats"
               className="mt-1 font-mono text-[26px] leading-none font-bold"
             >
               <FlipNumber value={kpi.totalBookedSeats} />
             </p>
-            <p className="mt-1 text-[10.5px] font-semibold text-ink-3">
-              Total în rezervări active
-            </p>
+            <p className="mt-1 text-[10.5px] font-semibold text-ink-3">Total în rezervări active</p>
           </div>
 
           <div className="road-sign sign-blue p-3">
-            <p className="text-[11px] font-extrabold uppercase opacity-90">
-              Prezență Verificată
-            </p>
+            <p className="text-[11px] font-extrabold uppercase opacity-90">Prezență Verificată</p>
             <p
               data-testid="kpi-verified-arrived"
               className="mt-1 font-mono text-[26px] leading-none font-bold"
             >
               <FlipNumber value={kpi.verifiedArrivedHeadcount} />
             </p>
-            <p className="mt-1 text-[10.5px] font-semibold opacity-80">
-              Sosiri reale (cod scanat)
-            </p>
+            <p className="mt-1 text-[10.5px] font-semibold opacity-80">Sosiri reale (cod scanat)</p>
           </div>
 
           <div className="road-sign sign-paper p-3">
-            <p className="text-[11px] font-extrabold text-ink-2 uppercase">
-              Walk-In Direct
-            </p>
+            <p className="text-[11px] font-extrabold text-ink-2 uppercase">Walk-In Direct</p>
             <p
               data-testid="kpi-walkin-seats"
               className="mt-1 font-mono text-[26px] leading-none font-bold"
             >
               <FlipNumber value={kpi.walkInDirectSeats} />
             </p>
-            <p className="mt-1 text-[10.5px] font-semibold text-ink-3">
-              Prioritate la intrare (0 swap)
-            </p>
+            <p className="mt-1 text-[10.5px] font-semibold text-ink-3">Prioritate la intrare (0 swap)</p>
           </div>
 
           <div className="road-sign sign-green p-3">
-            <p className="text-[11px] font-extrabold uppercase">
-              Recuperate Swap
-            </p>
+            <p className="text-[11px] font-extrabold uppercase">Recuperate Swap</p>
             <p
               data-testid="kpi-swap-recovered"
               className="mt-1 font-mono text-[26px] leading-none font-bold"
             >
               <FlipNumber value={kpi.recoveredByDynamicSwapSeats} />
             </p>
-            <p className="mt-1 text-[10.5px] font-semibold text-ink/80">
-              Strict prin rocadă dinamică
-            </p>
+            <p className="mt-1 text-[10.5px] font-semibold text-ink/80">Strict prin rocadă dinamică</p>
           </div>
 
           <div className="road-sign sign-pink-soft col-span-2 p-3 sm:col-span-1">
-            <p className="text-[11px] font-extrabold uppercase">
-              Scanări Dublate Blocate
-            </p>
+            <p className="text-[11px] font-extrabold uppercase">Scanări Dublate Blocate</p>
             <p
               data-testid="kpi-duplicates-blocked"
               className="mt-1 font-mono text-[26px] leading-none font-bold"
             >
               <FlipNumber value={kpi.duplicateScansBlocked} />
             </p>
-            <p className="mt-1 text-[10.5px] font-semibold text-ink-2">
-              Protecție anti-duplicat
-            </p>
+            <p className="mt-1 text-[10.5px] font-semibold text-ink-2">Protecție anti-duplicat</p>
           </div>
         </section>
 
@@ -459,9 +402,7 @@ export function StaffDashboardPage() {
           <Panel title="Ceasul Festivalului &amp; Stare Inițială" id="ops-clock-panel">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-paper-dim p-3">
               <div>
-                <p className="text-[11px] font-extrabold text-ink-2 uppercase">
-                  Ora activă în festival
-                </p>
+                <p className="text-[11px] font-extrabold text-ink-2 uppercase">Ora activă în festival</p>
                 <p
                   data-testid="staff-clock-readout"
                   className="font-mono text-[26px] leading-none font-bold tabular-nums"
@@ -470,9 +411,7 @@ export function StaffDashboardPage() {
                 </p>
               </div>
               <span className="rounded-[8px] border-[1.5px] border-ink bg-paper px-2.5 py-1 font-mono text-[11px] font-bold">
-                {snapshot.clock.mode === 'WALL_CLOCK'
-                  ? 'ORA REALĂ BUCUREȘTI'
-                  : 'ANCORĂ DEMO LIVE'}
+                {snapshot.clock.mode === 'WALL_CLOCK' ? 'ORA REALĂ BUCUREȘTI' : 'ANCORĂ DEMO LIVE'}
               </span>
             </div>
 
@@ -579,9 +518,7 @@ export function StaffDashboardPage() {
             <div className="pt-2">
               <div className="flex items-center justify-between gap-3 rounded-[12px] bg-paper-dim p-3">
                 <div>
-                  <p className="text-[13px] font-extrabold">
-                    Răspuns automat grupuri ambientale
-                  </p>
+                  <p className="text-[13px] font-extrabold">Răspuns automat grupuri ambientale</p>
                   <p className="text-[11.5px] font-medium text-ink-2">
                     Grupurile nepreluate pe telefon răspund în ~4.5s
                   </p>
@@ -600,9 +537,7 @@ export function StaffDashboardPage() {
                   }
                   className={cn(
                     'road-sign min-h-[42px] px-3.5 font-mono text-[12px] font-extrabold cursor-pointer',
-                    snapshot.opsConfig.ambientAutoResponse
-                      ? 'sign-green'
-                      : 'sign-paper',
+                    snapshot.opsConfig.ambientAutoResponse ? 'sign-green' : 'sign-paper',
                   )}
                 >
                   {snapshot.opsConfig.ambientAutoResponse ? 'PORNIT' : 'OPRIT'}
@@ -732,9 +667,7 @@ export function StaffDashboardPage() {
                   value={delayMinutesInput}
                   min={-45}
                   max={90}
-                  onChange={(e) =>
-                    setDelayMinutesInput(Number(e.target.value) || 0)
-                  }
+                  onChange={(e) => setDelayMinutesInput(Number(e.target.value) || 0)}
                   className="h-11 w-20 rounded-[10px] border-2 border-ink bg-white px-2 text-center font-mono text-[16px] font-bold"
                 />
                 <button
@@ -768,10 +701,7 @@ export function StaffDashboardPage() {
             </Panel>
 
             {/* Unified Check-In Pass Code Verifier */}
-            <Panel
-              title="Verificare Cod Bilet &amp; Prezență Reală (Check-In)"
-              id="ops-checkin-panel"
-            >
+            <Panel title="Verificare Cod Bilet &amp; Prezență Reală (Check-In)" id="ops-checkin-panel">
               <form onSubmit={(e) => void handleVerifyCheckIn(e)} className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <input
@@ -783,9 +713,7 @@ export function StaffDashboardPage() {
                     className="h-11 min-w-[180px] flex-1 rounded-[10px] border-2 border-ink bg-white px-3 font-mono text-[16px] font-bold uppercase"
                   />
                   <div className="flex items-center gap-1 rounded-[10px] border-2 border-ink bg-paper-dim px-2 py-1">
-                    <span className="text-[11px] font-extrabold text-ink-2">
-                      Sosiți:
-                    </span>
+                    <span className="text-[11px] font-extrabold text-ink-2">Sosiți:</span>
                     {[1, 2, 3, 4, 5, 6].map((n) => (
                       <button
                         key={n}
@@ -794,9 +722,7 @@ export function StaffDashboardPage() {
                         onClick={() => setCheckInArrivedCount(n)}
                         className={cn(
                           'h-8 w-8 rounded-[7px] font-mono text-[13px] font-bold cursor-pointer',
-                          checkInArrivedCount === n
-                            ? 'bg-ink text-arrow'
-                            : 'bg-paper text-ink',
+                          checkInArrivedCount === n ? 'bg-ink text-arrow' : 'bg-paper text-ink',
                         )}
                       >
                         {n}
@@ -812,9 +738,7 @@ export function StaffDashboardPage() {
                   className="road-sign sign-green inline-flex min-h-[46px] w-full items-center justify-center gap-2 px-4 text-[14px] font-extrabold cursor-pointer disabled:opacity-45"
                 >
                   <IconShield size={17} />
-                  <span>
-                    Validează intrarea ({checkInArrivedCount} pers. prezente fizic)
-                  </span>
+                  <span>Validează intrarea ({checkInArrivedCount} pers. prezente fizic)</span>
                 </button>
               </form>
 
@@ -823,9 +747,7 @@ export function StaffDashboardPage() {
                   data-testid="staff-checkin-feedback"
                   className={cn(
                     'rounded-[10px] border-2 border-ink px-3 py-2 text-[13px] font-bold',
-                    checkInFeedback.kind === 'ok'
-                      ? 'bg-arrow-soft text-ink'
-                      : 'bg-pink-soft text-ink',
+                    checkInFeedback.kind === 'ok' ? 'bg-arrow-soft text-ink' : 'bg-pink-soft text-ink',
                   )}
                 >
                   [{checkInFeedback.status}] {checkInFeedback.text}
@@ -846,8 +768,7 @@ export function StaffDashboardPage() {
                         {ci.passCode} · {ci.venueName}
                       </span>
                       <span>
-                        {ci.verifiedArrivedCount} prezenți / {ci.bookedPartySize}{' '}
-                        rezervați
+                        {ci.verifiedArrivedCount} prezenți / {ci.bookedPartySize} rezervați
                       </span>
                     </div>
                   ))}
@@ -867,10 +788,7 @@ export function StaffDashboardPage() {
           >
             <div className="space-y-3">
               {pendingEscrows.map((esc) => (
-                <div
-                  key={esc.id}
-                  className="rounded-[12px] border-2 border-ink bg-arrow-soft p-3.5"
-                >
+                <div key={esc.id} className="rounded-[12px] border-2 border-ink bg-arrow-soft p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-[12px] font-extrabold uppercase">
                       {esc.kind === 'AUGMENTING_SWAP'
@@ -889,14 +807,10 @@ export function StaffDashboardPage() {
                         className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-paper p-2.5 text-[12.5px] font-bold"
                       >
                         <div>
-                          <span className="font-extrabold">{hop.crewName}</span> (
-                          {hop.partySize}p):{' '}
-                          {hop.fromSessionLabel
-                            ? `${hop.fromSessionLabel} → `
-                            : 'Standby → '}
+                          <span className="font-extrabold">{hop.crewName}</span> ({hop.partySize}p):{' '}
+                          {hop.fromSessionLabel ? `${hop.fromSessionLabel} → ` : 'Standby → '}
                           <span className="text-ultramarine">
-                            {hop.toVenueName} {hop.toSessionStartHHMM}–
-                            {hop.toSessionEndHHMM}
+                            {hop.toVenueName} {hop.toSessionStartHHMM}–{hop.toSessionEndHHMM}
                           </span>{' '}
                           <span className="font-mono text-[11px] text-ink-3">
                             (ΔU +{hop.utilityDeltaScore})
@@ -907,9 +821,7 @@ export function StaffDashboardPage() {
                           <span
                             className={cn(
                               'rounded-[6px] px-2 py-0.5 font-mono text-[11px] font-bold',
-                              hop.consent === 'ACCEPTED'
-                                ? 'bg-arrow text-ink'
-                                : 'bg-paper-dim text-ink',
+                              hop.consent === 'ACCEPTED' ? 'bg-arrow text-ink' : 'bg-paper-dim text-ink',
                             )}
                           >
                             {hop.consent}
@@ -919,18 +831,15 @@ export function StaffDashboardPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  void runOpsCommand(
-                                    `esc-acc:${esc.id}:${hop.crewId}`,
-                                    async () => {
-                                      const r = await sendFestivalCommand({
-                                        type: 'RESPOND_ESCROW',
-                                        escrowId: esc.id,
-                                        crewId: hop.crewId,
-                                        decision: 'ACCEPT',
-                                      });
-                                      return { messageRo: r.ok ? r.messageRo : '' };
-                                    },
-                                  )
+                                  void runOpsCommand(`esc-acc:${esc.id}:${hop.crewId}`, async () => {
+                                    const r = await sendFestivalCommand({
+                                      type: 'RESPOND_ESCROW',
+                                      escrowId: esc.id,
+                                      crewId: hop.crewId,
+                                      decision: 'ACCEPT',
+                                    });
+                                    return { messageRo: r.ok ? r.messageRo : '' };
+                                  })
                                 }
                                 className="rounded-[6px] border border-ink bg-arrow px-2 py-1 text-[11px] font-extrabold cursor-pointer"
                               >
@@ -939,18 +848,15 @@ export function StaffDashboardPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  void runOpsCommand(
-                                    `esc-dec:${esc.id}:${hop.crewId}`,
-                                    async () => {
-                                      const r = await sendFestivalCommand({
-                                        type: 'RESPOND_ESCROW',
-                                        escrowId: esc.id,
-                                        crewId: hop.crewId,
-                                        decision: 'DECLINE',
-                                      });
-                                      return { messageRo: r.ok ? r.messageRo : '' };
-                                    },
-                                  )
+                                  void runOpsCommand(`esc-dec:${esc.id}:${hop.crewId}`, async () => {
+                                    const r = await sendFestivalCommand({
+                                      type: 'RESPOND_ESCROW',
+                                      escrowId: esc.id,
+                                      crewId: hop.crewId,
+                                      decision: 'DECLINE',
+                                    });
+                                    return { messageRo: r.ok ? r.messageRo : '' };
+                                  })
                                 }
                                 className="rounded-[6px] border border-ink bg-paper px-2 py-1 text-[11px] font-extrabold cursor-pointer"
                               >
@@ -1002,9 +908,7 @@ export function StaffDashboardPage() {
                               )}
                             >
                               <div className="min-w-0">
-                                <p className="truncate text-[13.5px] font-extrabold">
-                                  {v.name}
-                                </p>
+                                <p className="truncate text-[13.5px] font-extrabold">{v.name}</p>
                                 <p
                                   className={cn(
                                     'font-mono text-[11px] font-semibold',
@@ -1042,19 +946,12 @@ export function StaffDashboardPage() {
           {/* Right column: Selected Venue Operations */}
           <div className="space-y-4 lg:col-span-7">
             {selectedVenue ? (
-              <Panel
-                title={`Operare Locație · ${selectedVenue.name}`}
-                id="ops-selected-venue-panel"
-              >
+              <Panel title={`Operare Locație · ${selectedVenue.name}`} id="ops-selected-venue-panel">
                 <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-ink/15 pb-3">
                   <PaperBurst trigger={publishBurst} />
                   <div>
-                    <h3 className="text-[20px] leading-tight font-extrabold">
-                      {selectedVenue.name}
-                    </h3>
-                    <p className="text-[12.5px] font-semibold text-ink-2">
-                      {selectedVenue.tagline}
-                    </p>
+                    <h3 className="text-[20px] leading-tight font-extrabold">{selectedVenue.name}</h3>
+                    <p className="text-[12.5px] font-semibold text-ink-2">{selectedVenue.tagline}</p>
                   </div>
                   <button
                     type="button"
@@ -1076,11 +973,7 @@ export function StaffDashboardPage() {
                     )}
                   >
                     <LiveBeacon live={selectedVenue.isLive} />
-                    <span>
-                      {selectedVenue.isLive
-                        ? 'LIVE (Oprește)'
-                        : 'Publică LIVE'}
-                    </span>
+                    <span>{selectedVenue.isLive ? 'LIVE (Oprește)' : 'Publică LIVE'}</span>
                   </button>
                 </div>
 
@@ -1124,8 +1017,7 @@ export function StaffDashboardPage() {
                           const sessBookings = venueBookings.filter(
                             (b) =>
                               b.sessionId === sess.id &&
-                              (b.status === 'CONFIRMED' ||
-                                b.status === 'CHECKED_IN'),
+                              (b.status === 'CONFIRMED' || b.status === 'CHECKED_IN'),
                           );
                           const rawFreeSeats =
                             sess.status === 'OPEN'
@@ -1138,8 +1030,7 @@ export function StaffDashboardPage() {
                               : 0;
                           const escrowHeldSeats = Math.max(0, rawFreeSeats - remSeats);
                           const walkInSize =
-                            walkInSizeBySession[sess.id] ??
-                            Math.min(4, Math.max(1, rawFreeSeats || 1));
+                            walkInSizeBySession[sess.id] ?? Math.min(4, Math.max(1, rawFreeSeats || 1));
 
                           return (
                             <div
@@ -1159,15 +1050,11 @@ export function StaffDashboardPage() {
                                 <span
                                   className={cn(
                                     'rounded-[6px] px-2 py-0.5 font-mono text-[11px] font-bold',
-                                    remSeats > 0
-                                      ? 'bg-arrow text-ink'
-                                      : 'bg-paper text-ink',
+                                    remSeats > 0 ? 'bg-arrow text-ink' : 'bg-paper text-ink',
                                   )}
                                 >
                                   {remSeats}/{sess.capacity} libere
-                                  {escrowHeldSeats > 0
-                                    ? ` (${escrowHeldSeats} în ofertă swap)`
-                                    : ''}
+                                  {escrowHeldSeats > 0 ? ` (${escrowHeldSeats} în ofertă swap)` : ''}
                                   {sess.walkInSpotsTaken > 0
                                     ? ` (${sess.walkInSpotsTaken} walk-in)`
                                     : ''}
@@ -1200,9 +1087,7 @@ export function StaffDashboardPage() {
                                           p) ·{' '}
                                           <span className="font-mono text-[11px] text-ink-2">
                                             {bk.status}
-                                            {bk.escrowLockId
-                                              ? ' [PROTEJAT ÎN ESCROW]'
-                                              : ''}
+                                            {bk.escrowLockId ? ' [PROTEJAT ÎN ESCROW]' : ''}
                                           </span>
                                         </div>
 
@@ -1212,22 +1097,16 @@ export function StaffDashboardPage() {
                                             data-testid={`release-booking-btn-${bk.id}`}
                                             disabled={busyAction !== null}
                                             onClick={() =>
-                                              void runOpsCommand(
-                                                `rel:${bk.id}`,
-                                                async () => {
-                                                  const r =
-                                                    await sendFestivalCommand({
-                                                      type: 'CANCEL_BOOKING',
-                                                      bookingId: bk.id,
-                                                      asStaff: true,
-                                                    });
-                                                  return {
-                                                    messageRo: r.ok
-                                                      ? r.messageRo
-                                                      : '',
-                                                  };
-                                                },
-                                              )
+                                              void runOpsCommand(`rel:${bk.id}`, async () => {
+                                                const r = await sendFestivalCommand({
+                                                  type: 'CANCEL_BOOKING',
+                                                  bookingId: bk.id,
+                                                  asStaff: true,
+                                                });
+                                                return {
+                                                  messageRo: r.ok ? r.messageRo : '',
+                                                };
+                                              })
                                             }
                                             className="rounded-[8px] border-[1.5px] border-ink bg-pink-soft px-2.5 py-1 text-[11.5px] font-extrabold text-ink hover:bg-pink cursor-pointer"
                                           >
@@ -1248,10 +1127,7 @@ export function StaffDashboardPage() {
                               {sess.status === 'OPEN' &&
                               sess.capacity -
                                 sess.walkInSpotsTaken -
-                                sessBookings.reduce(
-                                  (s, b) => s + b.partySize,
-                                  0,
-                                ) >
+                                sessBookings.reduce((s, b) => s + b.partySize, 0) >
                                 0 ? (
                                 <div className="flex flex-wrap items-center gap-2 pt-1">
                                   <select
@@ -1278,19 +1154,16 @@ export function StaffDashboardPage() {
                                     data-testid={`walkin-btn-${sess.id}`}
                                     disabled={busyAction !== null}
                                     onClick={() =>
-                                      void runOpsCommand(
-                                        `wi:${sess.id}`,
-                                        async () => {
-                                          const r = await sendFestivalCommand({
-                                            type: 'ADD_WALK_INS',
-                                            sessionId: sess.id,
-                                            partySize: walkInSize,
-                                          });
-                                          return {
-                                            messageRo: r.ok ? r.messageRo : '',
-                                          };
-                                        },
-                                      )
+                                      void runOpsCommand(`wi:${sess.id}`, async () => {
+                                        const r = await sendFestivalCommand({
+                                          type: 'ADD_WALK_INS',
+                                          sessionId: sess.id,
+                                          partySize: walkInSize,
+                                        });
+                                        return {
+                                          messageRo: r.ok ? r.messageRo : '',
+                                        };
+                                      })
                                     }
                                     className="rounded-[8px] border-[1.5px] border-ink bg-paper px-3 py-1.5 text-[12px] font-extrabold text-ink hover:bg-arrow-soft cursor-pointer"
                                   >
@@ -1326,12 +1199,9 @@ export function StaffDashboardPage() {
                               >
                                 <div className="flex items-center justify-between font-extrabold">
                                   <span>
-                                    {c?.name ?? req.crewId} ({req.partySize} pers. ·{' '}
-                                    {c?.joinCode})
+                                    {c?.name ?? req.crewId} ({req.partySize} pers. · {c?.joinCode})
                                   </span>
-                                  <span className="font-mono text-[11px] uppercase">
-                                    {req.status}
-                                  </span>
+                                  <span className="font-mono text-[11px] uppercase">{req.status}</span>
                                 </div>
                                 <p className="mt-0.5 text-[11.5px] font-semibold text-ink-2">
                                   Diagnostic: {req.lastDiagnosticReason}
@@ -1349,11 +1219,7 @@ export function StaffDashboardPage() {
                     <div className="rounded-[12px] bg-arrow-soft p-3 font-mono text-[13px] font-bold">
                       <IconQueue size={15} className="mr-1.5 inline" />
                       Timp estimat pentru un grup de 4 pers.:{' '}
-                      {
-                        computeVenueTiming(selectedVenue, 4)
-                          .venueStayMinutes
-                      }{' '}
-                      min (așteptare coadă:{' '}
+                      {computeVenueTiming(selectedVenue, 4).venueStayMinutes} min (așteptare coadă:{' '}
                       {computeVenueTiming(selectedVenue, 4).queueWaitMinutes} min)
                     </div>
 
@@ -1427,9 +1293,8 @@ export function StaffDashboardPage() {
         >
           {snapshot.solverTraces.length === 0 ? (
             <p className="rounded-[12px] bg-paper-dim p-4 text-[13px] font-semibold text-ink-2">
-              Nicio rulare de redistribuire încă în această sesiune. Eliberează o
-              rezervare, înscrie un grup pe Standby sau adaugă un Walk-In pentru a
-              inspecta arborele de decizie al solverului.
+              Nicio rulare de redistribuire încă în această sesiune. Eliberează o rezervare, înscrie un
+              grup pe Standby sau adaugă un Walk-In pentru a inspecta arborele de decizie al solverului.
             </p>
           ) : (
             <div className="space-y-3">
@@ -1441,8 +1306,8 @@ export function StaffDashboardPage() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-mono text-[12px] font-extrabold">
-                      <IconSwap size={14} className="text-ultramarine" />
-                      [{tr.festivalTimeHHMM}] Trigger: {tr.trigger}
+                      <IconSwap size={14} className="text-ultramarine" />[{tr.festivalTimeHHMM}] Trigger:{' '}
+                      {tr.trigger}
                       {tr.openSessionLabel ? ` · ${tr.openSessionLabel}` : ''}
                     </span>
                     <span className="rounded-[6px] border border-ink bg-paper px-2 py-0.5 font-mono text-[11px] font-bold">
@@ -1464,10 +1329,7 @@ export function StaffDashboardPage() {
                     <div className="rounded-[9px] bg-paper px-3 py-2 text-[12px] font-semibold">
                       Bin-packing direct (0-hop):{' '}
                       {tr.tier0DirectMatches
-                        .map(
-                          (m) =>
-                            `${m.crewName} → ${m.sessionLabel} (${m.partySize}p)`,
-                        )
+                        .map((m) => `${m.crewName} → ${m.sessionLabel} (${m.partySize}p)`)
                         .join(', ')}
                     </div>
                   ) : null}
@@ -1480,8 +1342,7 @@ export function StaffDashboardPage() {
                       <ul className="mt-1.5 space-y-1 font-mono text-[11px] text-ink-2">
                         {tr.prunedCandidates.map((p, idx) => (
                           <li key={`${p.crewId}:${p.targetSessionId}:${idx}`}>
-                            • [{p.failureCode}] {p.crewName} → {p.targetSessionLabel}:{' '}
-                            {p.detailRo}
+                            • [{p.failureCode}] {p.crewName} → {p.targetSessionLabel}: {p.detailRo}
                           </li>
                         ))}
                       </ul>
@@ -1511,9 +1372,7 @@ export function StaffDashboardPage() {
               Proiector Intrare (/qr)
             </a>
           </div>
-          <span className="font-mono text-[11px]">
-            SetRoute Hybrid Spatio-Temporal Engine v2
-          </span>
+          <span className="font-mono text-[11px]">SetRoute Hybrid Spatio-Temporal Engine v2</span>
         </footer>
       </main>
     </div>

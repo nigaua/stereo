@@ -1,3 +1,4 @@
+import { Organizer } from '@/pages/Organizer';
 import { useEffect, useState } from 'react';
 import { LineupOnboardingPage } from '@/pages/LineupOnboardingPage';
 import { EntryQrPage } from '@/pages/EntryQrPage';
@@ -9,9 +10,7 @@ function normalizePathname(pathname: string): string {
 
 export function App() {
   const [pathname, setPathname] = useState<string>(() =>
-    typeof window !== 'undefined'
-      ? normalizePathname(window.location.pathname)
-      : '/app',
+    typeof window !== 'undefined' ? normalizePathname(window.location.pathname) : '/app',
   );
 
   useEffect(() => {
@@ -23,6 +22,7 @@ export function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  if (pathname === '/organizer') return <Organizer />;
   if (pathname === '/qr') {
     return <EntryQrPage />;
   }

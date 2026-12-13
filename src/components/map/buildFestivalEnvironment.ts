@@ -205,8 +205,8 @@ export function buildFestivalEnvironment(
   root.name = 'festival-environment';
 
   // 1. Coastal Twilight Atmosphere & High-Visibility Lighting Rig
-  scene.background = new THREE.Color('#0E1E38');
-  scene.fog = new THREE.FogExp2('#0F203B', 0.0024);
+  scene.background = new THREE.Color('#0c101b');
+  scene.fog = new THREE.FogExp2('#131721', 0.00155);
 
   // Subtle twilight horizon sky dome (makes low-angle orbits look atmospheric)
   const skyCanvas = document.createElement('canvas');
@@ -217,8 +217,8 @@ export function buildFestivalEnvironment(
     const grad = sctx.createLinearGradient(0, 0, 0, 256);
     grad.addColorStop(0, '#071022');
     grad.addColorStop(0.42, '#102446');
-    grad.addColorStop(0.55, '#1F3E68');
-    grad.addColorStop(0.66, '#133050');
+    grad.addColorStop(0.55, '#1b2138');
+    grad.addColorStop(0.66, '#27203c');
     grad.addColorStop(1, '#09162B');
     sctx.fillStyle = grad;
     sctx.fillRect(0, 0, 16, 256);
@@ -232,12 +232,12 @@ export function buildFestivalEnvironment(
   root.add(skyDome);
 
   // Hemisphere light lifts shadows cleanly for crisp visibility everywhere
-  const hemiLight = new THREE.HemisphereLight('#D4E6FF', '#3A4F6B', 1.65);
+  const hemiLight = new THREE.HemisphereLight('#ccd6ff', '#3A4F6B', 1.15);
   hemiLight.position.set(0, 60, 0);
   root.add(hemiLight);
 
   // Primary moonlit key directional light with crisp architectural shadows
-  const keyLight = new THREE.DirectionalLight('#F1F6FF', 2.05);
+  const keyLight = new THREE.DirectionalLight('#e1ecff', 1.65);
   keyLight.position.set(-38, 68, 44);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(2048, 2048);
@@ -253,17 +253,17 @@ export function buildFestivalEnvironment(
   root.add(keyLight);
 
   // Warm coastal fill/rim light from NE seafront
-  const rimLight = new THREE.DirectionalLight('#FFD9A8', 0.85);
+  const rimLight = new THREE.DirectionalLight('#ff9760', 0.85);
   rimLight.position.set(52, 34, -36);
   root.add(rimLight);
 
   // Strategic local festival ambiance pools (kept to 3 for high FPS on mobile)
-  const plazaPoint = new THREE.PointLight('#FF3E8E', 22, 34, 1.5);
+  const plazaPoint = new THREE.PointLight('#ff581e', 22, 34, 1.5);
   const plazaWorld = coordsToWorld(CENTRAL_PLAZA_COORD, 5.5);
   plazaPoint.position.copy(plazaWorld);
   root.add(plazaPoint);
 
-  const mainStagePoint = new THREE.PointLight('#FF5FA2', 26, 36, 1.5);
+  const mainStagePoint = new THREE.PointLight('#ff7e22', 26, 36, 1.5);
   mainStagePoint.position.copy(coordsToWorld({ x: 82, y: 15 }, 7.5));
   root.add(mainStagePoint);
 
@@ -275,15 +275,15 @@ export function buildFestivalEnvironment(
   const waterTex = createWaterTexture();
   const waterMat = new THREE.MeshStandardMaterial({
     map: waterTex,
-    color: '#FFFFFF',
+    color: '#283344',
     roughness: 0.24,
     metalness: 0.25,
-    emissive: '#0B375B',
+    emissive: '#061222',
     emissiveIntensity: 0.55,
   });
   const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), waterMat);
   waterMesh.rotation.x = -Math.PI / 2;
-  waterMesh.position.y = -1.15;
+  waterMesh.position.y = -4.5;
   waterMesh.receiveShadow = true;
   root.add(waterMesh);
 
@@ -302,14 +302,14 @@ export function buildFestivalEnvironment(
     beachGeo,
     new THREE.MeshStandardMaterial({
       map: sandTex,
-      color: '#FFFFFF',
+      color: '#ac8c75',
       roughness: 0.88,
       metalness: 0.02,
       emissive: '#3B3022',
       emissiveIntensity: 0.22,
     }),
   );
-  beachMesh.position.y = -1.35;
+  beachMesh.position.y = -4.65;
   beachMesh.receiveShadow = true;
   root.add(beachMesh);
 
@@ -317,11 +317,11 @@ export function buildFestivalEnvironment(
   const foamLinePts = beachShape.getPoints(90);
   const foamCurvePts = foamLinePts
     .filter((p) => p.x > 26 || p.y > 42)
-    .map((p) => new THREE.Vector3(p.x * 1.045, -1.06, -p.y * 1.03));
+    .map((p) => new THREE.Vector3(p.x * 1.045, -4.46, -p.y * 1.03));
   let foamRibbon: THREE.Mesh | null = null;
   if (foamCurvePts.length > 4) {
     const foamCurve = new THREE.CatmullRomCurve3(foamCurvePts, false);
-    const foamGeo = createRibbonGeometry(foamCurve, 1.5, -1.02, 80, 0.15);
+    const foamGeo = createRibbonGeometry(foamCurve, 1.5, -4.42, 80, 0.15);
     foamRibbon = new THREE.Mesh(
       foamGeo,
       new THREE.MeshBasicMaterial({
@@ -339,7 +339,7 @@ export function buildFestivalEnvironment(
   const grassTex = createGrassTexture();
   const landShape = createFestivalLandShape();
   const landGeo = new THREE.ExtrudeGeometry(landShape, {
-    depth: 2.2,
+    depth: 5.2,
     bevelEnabled: true,
     bevelThickness: 0.22,
     bevelSize: 0.35,
@@ -350,21 +350,28 @@ export function buildFestivalEnvironment(
   // Top grass cap material + architectural seawall side material
   const grassTopMat = new THREE.MeshStandardMaterial({
     map: grassTex,
-    color: '#FFFFFF',
+    color: '#624876',
     roughness: 0.86,
     metalness: 0.02,
-    emissive: '#0F2A24',
+    emissive: '#142137',
     emissiveIntensity: 0.28,
   });
   const seawallSideMat = new THREE.MeshStandardMaterial({
-    color: '#4B607E',
+    color: '#2f3340',
     roughness: 0.65,
     metalness: 0.18,
   });
   const landMesh = new THREE.Mesh(landGeo, [grassTopMat, seawallSideMat]);
-  landMesh.position.y = -2.42;
+  landMesh.position.y = -5.42;
   landMesh.receiveShadow = true;
   root.add(landMesh);
+  const shore = new THREE.CatmullRomCurve3(landShape.getSpacedPoints(200).slice(0,-1).map(p=>new THREE.Vector3(p.x,-.4,-p.y)),true)
+  for(const height of [-.38,-2.1,-3.3]){
+    const band=new THREE.Mesh(new THREE.TubeGeometry(shore,270,.09,5,true),new THREE.MeshBasicMaterial({color:height===-.38?'#ffc18a':'#466e9a'}))
+    band.scale.set(1.012,1,1.012)
+    band.position.y=height
+    root.add(band)
+  }
 
   // Crisp top turf surface layer at y = 0 for clean shadow & UV mapping
   const topTurfGeo = new THREE.ShapeGeometry(landShape, 48);
@@ -381,10 +388,10 @@ export function buildFestivalEnvironment(
     topTurfGeo,
     new THREE.MeshStandardMaterial({
       map: grassTex,
-      color: '#FFFFFF',
+      color: '#724e83',
       roughness: 0.86,
       metalness: 0.02,
-      emissive: '#0F2A24',
+      emissive: '#142137',
       emissiveIntensity: 0.28,
     }),
   );
@@ -400,7 +407,7 @@ export function buildFestivalEnvironment(
     boardwalk: createRoadTexture('boardwalk'),
   };
   const curbMat = new THREE.MeshStandardMaterial({
-    color: '#7A90B0',
+    color: '#8c7c71',
     roughness: 0.66,
     metalness: 0.12,
     side: THREE.DoubleSide,
@@ -597,8 +604,8 @@ export function buildFestivalEnvironment(
   const plazaRing = new THREE.Mesh(
     new THREE.TorusGeometry(2.35, 0.09, 10, 40),
     new THREE.MeshStandardMaterial({
-      color: '#FF3E8E',
-      emissive: '#FF3E8E',
+      color: '#ff581e',
+      emissive: '#ff581e',
       emissiveIntensity: 1.4,
       roughness: 0.25,
     }),
@@ -620,8 +627,8 @@ export function buildFestivalEnvironment(
   const obelisk = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.95, 0),
     new THREE.MeshStandardMaterial({
-      color: '#FF7AB0',
-      emissive: '#FF3E8E',
+      color: '#ff9424',
+      emissive: '#ff581e',
       emissiveIntensity: 1.15,
       roughness: 0.18,
       metalness: 0.65,
@@ -635,7 +642,7 @@ export function buildFestivalEnvironment(
   // Orbiting plaza halo ring
   const obeliskHalo = new THREE.Mesh(
     new THREE.TorusGeometry(1.42, 0.06, 8, 32),
-    new THREE.MeshBasicMaterial({ color: '#2DBE4E' }),
+    new THREE.MeshBasicMaterial({ color: '#ff8645' }),
   );
   obeliskHalo.position.y = 2.6;
   obeliskHalo.rotation.x = Math.PI / 2.6;
@@ -852,7 +859,7 @@ export function buildFestivalEnvironment(
     frondGeo.computeVertexNormals();
 
     const frondMat = new THREE.MeshStandardMaterial({
-      color: '#34996F',
+      color: '#338676',
       emissive: '#103B2A',
       emissiveIntensity: 0.22,
       roughness: 0.68,

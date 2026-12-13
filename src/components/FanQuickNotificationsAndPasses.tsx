@@ -1,3 +1,4 @@
+import { Brand } from './Wordmark';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -80,8 +81,7 @@ export function computeQueueRerouteAlerts(
     if (currentVenues.length === 0) continue;
 
     const currentTotal = calcTotal(currentVenues);
-    const exceedsBudget =
-      fp.usableBudgetMinutes !== null && currentTotal > fp.usableBudgetMinutes;
+    const exceedsBudget = fp.usableBudgetMinutes !== null && currentTotal > fp.usableBudgetMinutes;
     const highQueueWait = currentVenues.some(
       (v) => computeFlowStopTiming(v, fp.partySize).queueWaitMinutes >= 9,
     );
@@ -151,9 +151,7 @@ export function FanPassesHeaderButton({
         <span
           className={cn(
             'inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 font-mono text-[11px] font-bold tabular-nums',
-            hasPendingOffer
-              ? 'bg-ink text-arrow'
-              : 'bg-paper text-ink',
+            hasPendingOffer ? 'bg-ink text-arrow' : 'bg-paper text-ink',
           )}
         >
           {hasPendingOffer ? '!' : totalCount}
@@ -172,6 +170,7 @@ export interface FanQuickNotificationsAndPassesProps {
   myPendingEscrows: readonly SwapEscrow[];
   drawerOpen: boolean;
   onCloseDrawer: () => void;
+  onExplore: () => void;
   onFocusVenueOnMap: (venueId: string) => void;
 }
 
@@ -184,6 +183,7 @@ export function FanQuickNotificationsAndPasses({
   myPendingEscrows,
   drawerOpen,
   onCloseDrawer,
+  onExplore,
   onFocusVenueOnMap,
 }: FanQuickNotificationsAndPassesProps) {
   const motionKit = useBrandMotion();
@@ -214,10 +214,7 @@ export function FanQuickNotificationsAndPasses({
     [myFlowPasses, snapshot.venues, dismissedReroutes],
   );
 
-  const handleOfferDecision = async (
-    escrowId: string,
-    decision: 'ACCEPT' | 'DECLINE',
-  ) => {
+  const handleOfferDecision = async (escrowId: string, decision: 'ACCEPT' | 'DECLINE') => {
     if (busyKey) return;
     setBusyKey(`esc:${escrowId}`);
     try {
@@ -231,9 +228,7 @@ export function FanQuickNotificationsAndPasses({
         setQuickFeedback(res.messageRo);
       }
     } catch (err) {
-      setQuickFeedback(
-        err instanceof Error ? err.message : 'Nu s-a putut salva răspunsul.',
-      );
+      setQuickFeedback(err instanceof Error ? err.message : 'Nu s-a putut salva răspunsul.');
     } finally {
       setBusyKey(null);
     }
@@ -254,9 +249,7 @@ export function FanQuickNotificationsAndPasses({
         setQuickFeedback(`Traseu actualizat pe ${alert.newVenue.name}!`);
       }
     } catch (err) {
-      setQuickFeedback(
-        err instanceof Error ? err.message : 'Nu s-a putut schimba oprirea.',
-      );
+      setQuickFeedback(err instanceof Error ? err.message : 'Nu s-a putut schimba oprirea.');
     } finally {
       setBusyKey(null);
     }
@@ -273,9 +266,7 @@ export function FanQuickNotificationsAndPasses({
       });
       setQuickFeedback('Rezervarea a fost eliberată.');
     } catch (err) {
-      setQuickFeedback(
-        err instanceof Error ? err.message : 'Nu s-a putut anula.',
-      );
+      setQuickFeedback(err instanceof Error ? err.message : 'Nu s-a putut anula.');
     } finally {
       setBusyKey(null);
     }
@@ -318,7 +309,7 @@ export function FanQuickNotificationsAndPasses({
   return (
     <>
       {/* Effortless, zero-jargon Quick Notifications right below header */}
-      <div className="space-y-2.5">
+      <div className="fan-updates space-y-2.5" aria-live="polite">
         <AnimatePresence initial={false}>
           {myPendingEscrows.map((escrow) => {
             const myHop = escrow.hops.find((h) => h.crewId === crewId);
@@ -350,8 +341,7 @@ export function FanQuickNotificationsAndPasses({
                         <>
                           Vrei să treci la{' '}
                           <strong className="text-ink">
-                            {myHop.toVenueName} · {myHop.toSessionStartHHMM}–
-                            {myHop.toSessionEndHHMM}
+                            {myHop.toVenueName} · {myHop.toSessionStartHHMM}–{myHop.toSessionEndHHMM}
                           </strong>
                           ?{' '}
                           <span className="text-[12px] text-ink-3">
@@ -361,8 +351,7 @@ export function FanQuickNotificationsAndPasses({
                       ) : (
                         <>
                           <strong className="text-ink">
-                            {myHop.toVenueName} · {myHop.toSessionStartHHMM}–
-                            {myHop.toSessionEndHHMM}
+                            {myHop.toVenueName} · {myHop.toSessionStartHHMM}–{myHop.toSessionEndHHMM}
                           </strong>{' '}
                           ({myHop.partySize} pers.) — încape la timp înainte de concert.
                         </>
@@ -420,8 +409,15 @@ export function FanQuickNotificationsAndPasses({
                     Coadă mare la {alert.oldVenue.name}
                   </p>
                   <p className="mt-0.5 text-[13px] font-semibold text-ink-2">
-                    Schimbi pe <strong className="text-ink">{alert.newVenue.name}</strong> și
-                    câștigi ~{alert.minutesSaved} min?
+                    Schimbi pe <strong className="text-ink">{alert.newVenue.name}</strong> și câștigi ~
+                    {alert.minutesSaved} min?
+                    <button
+                      type="button"
+                      className="block underline mt-2"
+                      onClick={() => onFocusVenueOnMap(alert.newVenue.id)}
+                    >
+                      Vezi alternativa pe hartă ↗
+                    </button>
                   </p>
                 </div>
               </div>
@@ -437,10 +433,7 @@ export function FanQuickNotificationsAndPasses({
                 <button
                   type="button"
                   onClick={() =>
-                    setDismissedReroutes((prev) => [
-                      ...prev,
-                      `${alert.flowPassId}:${alert.newVenue.id}`,
-                    ])
+                    setDismissedReroutes((prev) => [...prev, `${alert.flowPassId}:${alert.newVenue.id}`])
                   }
                   className="road-sign sign-paper inline-flex min-h-[44px] items-center justify-center px-3 text-[13px] font-extrabold cursor-pointer active:scale-95"
                 >
@@ -497,7 +490,7 @@ export function FanQuickNotificationsAndPasses({
             >
               <div className="flex items-center justify-between gap-3">
                 <h2 id="fan-passes-title" className="text-[20px] font-extrabold">
-                  Biletele &amp; Rezervările Tale
+                  Biletele mele
                 </h2>
                 <button
                   type="button"
@@ -509,17 +502,21 @@ export function FanQuickNotificationsAndPasses({
                 </button>
               </div>
 
-              {myBookings.length === 0 &&
-              myFlowPasses.length === 0 &&
-              myStandbyRequests.length === 0 ? (
-                <div className="mt-4 rounded-[14px] bg-paper-dim p-5 text-center">
-                  <p className="text-[15px] font-extrabold">
-                    Nu ai încă nicio rezervare activă
-                  </p>
-                  <p className="mt-1 text-[13px] font-medium text-ink-2">
-                    Spune-ne jos în asistent ce vrei să faci în pauză sau alege direct o
-                    oprire de pe Hartă.
-                  </p>
+              {myBookings.length === 0 && myFlowPasses.length === 0 && myStandbyRequests.length === 0 ? (
+                <div className="wallet-empty">
+                  <div className="wallet-pass" aria-hidden="true">
+                    <div>
+                      <Brand />
+                      <i className="ticket-stripes" />
+                    </div>
+                    <strong>NIBIRU</strong>
+                    <span>Costinești, RO</span>
+                  </div>
+                  <h3>Nu ai încă bilete active</h3>
+                  <p>Alege o oprire pe hartă. După confirmare, codul tău apare aici.</p>
+                  <button className="sr-action" onClick={onExplore}>
+                    Explorează harta ↗
+                  </button>
                 </div>
               ) : (
                 <div className="mt-4 space-y-4">
@@ -535,9 +532,7 @@ export function FanQuickNotificationsAndPasses({
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <span className="inline-flex items-center gap-1 rounded-[6px] bg-arrow px-2 py-0.5 font-mono text-[11px] font-bold text-ink uppercase">
-                              {bk.status === 'CHECKED_IN'
-                                ? 'Intrat · Verificat'
-                                : 'Loc Rezervat'}
+                              {bk.status === 'CHECKED_IN' ? 'Intrat · Verificat' : 'Loc Rezervat'}
                             </span>
                             <h3 className="mt-1.5 text-[18px] leading-tight font-extrabold">
                               {bk.venueName}
@@ -565,7 +560,8 @@ export function FanQuickNotificationsAndPasses({
                         <div className="flex items-center justify-center rounded-[12px] border-2 border-ink bg-white p-3">
                           <QRCodeSVG
                             value={bk.passCode}
-                            size={136}
+                            size={164}
+                            marginSize={4}
                             bgColor="#FFFFFF"
                             fgColor="#141414"
                             level="M"
@@ -601,10 +597,7 @@ export function FanQuickNotificationsAndPasses({
 
                   {/* Active Queue Fast-Passes */}
                   {myFlowPasses.map((fp) => (
-                    <div
-                      key={fp.id}
-                      className="ticket-stub space-y-3 bg-paper p-4"
-                    >
+                    <div key={fp.id} className="ticket-stub space-y-3 bg-paper p-4">
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <span className="inline-flex items-center gap-1 rounded-[6px] bg-ultramarine px-2 py-0.5 font-mono text-[11px] font-bold text-paper uppercase">
@@ -628,7 +621,8 @@ export function FanQuickNotificationsAndPasses({
                       <div className="flex items-center justify-center rounded-[12px] border-2 border-ink bg-white p-3">
                         <QRCodeSVG
                           value={fp.passCode}
-                          size={128}
+                          size={164}
+                          marginSize={4}
                           bgColor="#FFFFFF"
                           fgColor="#141414"
                           level="M"
@@ -682,12 +676,10 @@ export function FanQuickNotificationsAndPasses({
                               <IconClock size={12} />
                               În așteptare ({req.partySize} pers.)
                             </span>
-                            <h3 className="mt-0.5 text-[16px] font-extrabold">
-                              {groupLabel}
-                            </h3>
+                            <h3 className="mt-0.5 text-[16px] font-extrabold">{groupLabel}</h3>
                             <p className="mt-0.5 text-[13px] font-medium text-ink-2">
-                              Te anunțăm cu o notificare rapidă imediat ce se eliberează o
-                              tură care îți încape în program.
+                              Te anunțăm cu o notificare rapidă imediat ce se eliberează o tură care îți
+                              încape în program.
                             </p>
                           </div>
                         </div>

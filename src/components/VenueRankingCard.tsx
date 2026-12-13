@@ -62,16 +62,29 @@ export function VenueRankingCard({
   const CatIcon = CATEGORY_ICON[venue.category];
 
   const segments: Segment[] = [
-    { key: 'walk', label: 'Mers', minutes: walkToVenueMinutes, barClass: 'bg-paper', icon: IconWalk },
-    { key: 'queue', label: 'Coadă', minutes: timing.queueWaitMinutes, barClass: 'bg-pink', icon: IconQueue },
+    { key: 'walk', label: 'Mers', minutes: walkToVenueMinutes, barClass: 'bg-zinc-300', icon: IconWalk },
+    {
+      key: 'queue',
+      label: 'Coadă',
+      minutes: timing.queueWaitMinutes,
+      barClass: 'bg-pink',
+      icon: IconQueue,
+    },
     {
       key: 'service',
-      label: venue.groupOrderTogether || groupSize === 1 ? 'Comandă/Intrare' : `Intrare (${groupSize} pers)`,
+      label:
+        venue.groupOrderTogether || groupSize === 1 ? 'Comandă/Intrare' : `Intrare (${groupSize} pers)`,
       minutes: timing.groupServiceMinutes,
-      barClass: 'bg-ultramarine',
+      barClass: 'bg-violet-400',
       icon: IconClock,
     },
-    { key: 'dwell', label: 'Stat', minutes: timing.dwellMinutes, barClass: 'bg-pink-soft', icon: CatIcon },
+    {
+      key: 'dwell',
+      label: 'Activitate',
+      minutes: timing.dwellMinutes,
+      barClass: 'bg-teal-400',
+      icon: CatIcon,
+    },
     ...(windowContext
       ? [
           {
@@ -84,8 +97,13 @@ export function VenueRankingCard({
         ]
       : []),
   ];
-  const visibleSegments = segments.filter((s) => s.minutes > 0 || s.key === 'walk' || s.key === 'service');
-  const totalForBar = Math.max(1, visibleSegments.reduce((sum, s) => sum + s.minutes, 0));
+  const visibleSegments = segments.filter(
+    (s) => s.minutes > 0 || s.key === 'walk' || s.key === 'service',
+  );
+  const totalForBar = Math.max(
+    1,
+    visibleSegments.reduce((sum, s) => sum + s.minutes, 0),
+  );
 
   const headline = windowContext ? legAndOnwardTotal : legFinishMinutes;
 
@@ -106,9 +124,7 @@ export function VenueRankingCard({
           'shadow-[0_0_0_3px_var(--color-paper),0_0_0_6px_var(--color-ultramarine),0_14px_24px_-10px_rgb(46_51_230/0.32)]',
       )}
     >
-      {!fitsInBudget ? (
-        <span aria-hidden="true" className="caution-tape block h-2 w-full" />
-      ) : null}
+      {!fitsInBudget ? <span aria-hidden="true" className="caution-tape block h-2 w-full" /> : null}
 
       <button
         type="button"

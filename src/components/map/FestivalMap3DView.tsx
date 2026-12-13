@@ -1,14 +1,8 @@
+import { lightDistrict } from './nightArchitecture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import {
-  Compass,
-  Maximize2,
-  Minimize2,
-  Minus,
-  Plus,
-  RotateCcw,
-} from 'lucide-react';
+import { Compass, Maximize2, Minimize2, Minus, Plus, RotateCcw } from 'lucide-react';
 import {
   ALL_STAGE_ANCHORS,
   getWalkMinutesBetweenCoords,
@@ -18,23 +12,14 @@ import {
   type MapCoordinate,
   type VenueCategoryFilter,
 } from '@/data/mockVenues';
-import type {
-  ActiveWindowContext,
-  RankedVenueOption,
-} from '@/utils/routeCalculator';
+import type { ActiveWindowContext, RankedVenueOption } from '@/utils/routeCalculator';
 import { cn } from '@/lib/cn';
 import { CATEGORY_BRAND, STAGE_BRAND } from '@/design/brand';
 import { IconPin, IconStage, IconWalk, LiveBeacon } from '@/components/brand/RoadIcons';
-import { buildElevatedRouteCurve, coordsToWorld } from './mapCoords';
+import { buildElevatedRouteCurve, coordsToWorld, FESTIVAL_ROADS } from './mapCoords';
 import { createRouteFlowTexture } from './mapTextures';
-import {
-  buildFestivalEnvironment,
-  type EnvironmentHandles,
-} from './buildFestivalEnvironment';
-import {
-  buildFestivalModels,
-  type FestivalModelsResult,
-} from './buildVenueModels';
+import { buildFestivalEnvironment, type EnvironmentHandles } from './buildFestivalEnvironment';
+import { buildFestivalModels, type FestivalModelsResult } from './buildVenueModels';
 
 const MIN_CAMERA_DISTANCE = 12;
 const MAX_CAMERA_DISTANCE = 260;
@@ -46,13 +31,9 @@ const DEFAULT_TARGET = new THREE.Vector3(0, 0, -4);
  * safe margins clear of HUD controls.
  */
 function getDefaultCameraPosition(aspect: number): THREE.Vector3 {
-  const safeAspect = Math.max(0.68, Math.min(2.1, aspect));
-  const baseDist =
-    safeAspect < 1.25
-      ? Math.min(182, Math.max(134, 150 / safeAspect))
-      : 118;
-  const pitch = THREE.MathUtils.degToRad(50);
-  const yaw = THREE.MathUtils.degToRad(-12);
+  const baseDist = THREE.MathUtils.clamp(140 / Math.max(0.7, aspect), 115, 190);
+  const pitch = THREE.MathUtils.degToRad(aspect > 1.2 ? 39 : 47);
+  const yaw = THREE.MathUtils.degToRad(-19);
   const horiz = baseDist * Math.cos(pitch);
   return new THREE.Vector3(
     DEFAULT_TARGET.x + Math.sin(yaw) * horiz,
@@ -88,6 +69,7 @@ function disposeObject3D(root: THREE.Object3D): void {
 }
 
 export interface FestivalMap3DViewProps {
+  fly?: { id: string } | null;
   allVenues: LiveVenue[];
   candidateOptions: RankedVenueOption[];
   activeCategory: VenueCategoryFilter | null;
@@ -121,6 +103,7 @@ interface SceneController {
 }
 
 export function FestivalMap3DView({
+  fly,
   allVenues,
   candidateOptions,
   activeCategory,
@@ -132,6 +115,7 @@ export function FestivalMap3DView({
   windowContext,
   onSelectVenue,
 }: FestivalMap3DViewProps) {
+  const [bird, setBird] = useState(false);
   const [autoOrbit, setAutoOrbit] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
@@ -178,9 +162,7 @@ export function FestivalMap3DView({
     chainedIdSetRef.current = new Set(chainedStops.map((s) => s.id));
   }, [chainedStops]);
 
-  const previewOption = previewVenueId
-    ? rankedById.get(previewVenueId) ?? null
-    : null;
+  const previewOption = previewVenueId ? (rankedById.get(previewVenueId) ?? null) : null;
   const previewVenue = useMemo(() => {
     if (!previewVenueId || stopIndexById.has(previewVenueId)) return null;
     if (previewOption) return previewOption.venue;
@@ -188,25 +170,7 @@ export function FestivalMap3DView({
     return direct && direct.isLive ? direct : null;
   }, [previewVenueId, stopIndexById, previewOption, allVenues]);
 
-  useEffect(() => {
-    if (!cameraFocusVenueId) return;
-    const ctrl = controllerRef.current;
-    const targetVenue = allVenues.find((v) => v.id === cameraFocusVenueId);
-    if (!ctrl || !targetVenue) return;
-    const worldPt = coordsToWorld(targetVenue.coords, 2);
-    ctrl.intro = null;
-    ctrl.desiredTarget = worldPt.clone();
-    ctrl.desiredCameraPos = new THREE.Vector3(
-      worldPt.x - 14,
-      58,
-      worldPt.z + 52,
-    );
-    ctrl.requestRender();
-  }, [cameraFocusVenueId, allVenues]);
-
-  const nextStageAnchor = windowContext
-    ? STAGE_ANCHORS[windowContext.toStage]
-    : null;
+  const nextStageAnchor = windowContext ? STAGE_ANCHORS[windowContext.toStage] : null;
 
   const liveCount = allVenues.filter((v) => v.isLive).length;
 
@@ -215,6 +179,8 @@ export function FestivalMap3DView({
     const timer = window.setTimeout(() => {
       const ctrl = controllerRef.current;
       if (!ctrl) return;
+      if (!isExpanded && (ctrl.intro || ctrl.desiredCameraPos)) return;
+      setBird(false);
       const aspect = ctrl.camera.aspect || 1;
       ctrl.desiredDistance = null;
       ctrl.desiredCameraPos = getDefaultCameraPosition(aspect);
@@ -254,11 +220,12 @@ export function FestivalMap3DView({
     }
 
     const isMobile =
-      typeof navigator !== 'undefined' &&
-      /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+      typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -298,6 +265,7 @@ export function FestivalMap3DView({
     // Build coastal terrain, roads, trees, streetlamps & bespoke 3D models
     const env = buildFestivalEnvironment(scene, allVenues);
     const models = buildFestivalModels(scene, allVenues);
+    const animateDistrict = lightDistrict(scene, models);
 
     // Route container group
     const routeGroup = new THREE.Group();
@@ -310,7 +278,7 @@ export function FestivalMap3DView({
 
     const pinDot = new THREE.Mesh(
       new THREE.SphereGeometry(0.68, 14, 14),
-      new THREE.MeshBasicMaterial({ color: '#FF3E8E' }),
+      new THREE.MeshBasicMaterial({ color: '#ff7128' }),
     );
     pinDot.position.y = 1.35;
     startMarkerGroup.add(pinDot);
@@ -326,7 +294,7 @@ export function FestivalMap3DView({
       const m = new THREE.Mesh(
         new THREE.RingGeometry(1.15, 1.48, 32),
         new THREE.MeshBasicMaterial({
-          color: '#FF3E8E',
+          color: '#ff7128',
           transparent: true,
           opacity: 0.8,
           side: THREE.DoubleSide,
@@ -342,9 +310,7 @@ export function FestivalMap3DView({
     startMarkerGroup.add(startRadarA, startRadarB);
     scene.add(startMarkerGroup);
 
-    const reducedMotionQuery = window.matchMedia(
-      '(prefers-reduced-motion: reduce)',
-    );
+    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     let reducedMotion = reducedMotionQuery.matches;
     const onMotionPrefChange = (e: MediaQueryListEvent) => {
       reducedMotion = e.matches;
@@ -462,10 +428,7 @@ export function FestivalMap3DView({
         lastHoverId = vid;
         setHoveredVenueId(vid);
         const v = vid ? venuesByIdRef.current.get(vid) : undefined;
-        canvas.style.cursor =
-          v && (v.isLive || chainedIdSetRef.current.has(v.id))
-            ? 'pointer'
-            : 'grab';
+        canvas.style.cursor = v && (v.isLive || chainedIdSetRef.current.has(v.id)) ? 'pointer' : 'grab';
       }
     };
 
@@ -522,8 +485,28 @@ export function FestivalMap3DView({
         return;
       }
 
-      const sx = (projVec.x * 0.5 + 0.5) * canvasW;
-      const sy = (-projVec.y * 0.5 + 0.5) * canvasH;
+      let sx = (projVec.x * 0.5 + 0.5) * canvasW;
+      let sy = (-projVec.y * 0.5 + 0.5) * canvasH;
+      if (el.classList.contains('stage-anchor')) {
+        const half = 62 * badgeScale;
+        sx = Math.max(half, Math.min(canvasW - half, sx));
+        if (sx > canvasW - 216 && sy < 145) sy = 145;
+        if (sx < 175 && sy < 110) sy = 110;
+      }
+      const selected = el.dataset.focused === 'true';
+      if (selected) {
+        sx = Math.max(68, Math.min(canvasW - 68, sx));
+        sy = Math.max(canvasH < 300 ? 80 : 150, Math.min(canvasH - 22, sy));
+      }
+      const outside =
+        !selected &&
+        (sy > canvasH - 15 ||
+          sy < 25 ||
+          sx < 12 ||
+          sx > canvasW - 12 ||
+          (sy < 140 && sx > canvasW - 164) ||
+          (sy < 107 && sx < 151));
+      el.style.visibility = outside ? 'hidden' : 'visible';
       el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%) scale(${badgeScale.toFixed(3)})`;
       el.style.opacity = '';
       el.style.pointerEvents = '';
@@ -537,6 +520,7 @@ export function FestivalMap3DView({
 
     const animate = (now: number) => {
       rafId = window.requestAnimationFrame(animate);
+      if (now - prevTs < (isMobile ? 28 : 14)) return;
       const dt = Math.min(0.05, (now - prevTs) / 1000);
       prevTs = now;
       const elapsedSec = (now - startTs) / 1000;
@@ -573,7 +557,7 @@ export function FestivalMap3DView({
 
       // Programmatic smooth Reset camera interpolation
       if (ctrl.desiredCameraPos && ctrl.desiredTarget) {
-        const lerpAlpha = Math.min(1, dt * 8);
+        const lerpAlpha = reducedMotion ? 1 : Math.min(1, dt * 8);
         camera.position.lerp(ctrl.desiredCameraPos, lerpAlpha);
         controls.target.lerp(ctrl.desiredTarget, lerpAlpha);
         if (
@@ -592,11 +576,7 @@ export function FestivalMap3DView({
       if (ctrl.desiredDistance !== null) {
         const offset = camera.position.clone().sub(controls.target);
         const currDist = offset.length();
-        const nextDist = THREE.MathUtils.lerp(
-          currDist,
-          ctrl.desiredDistance,
-          Math.min(1, dt * 10),
-        );
+        const nextDist = THREE.MathUtils.lerp(currDist, ctrl.desiredDistance, Math.min(1, dt * 10));
         offset.setLength(nextDist);
         camera.position.copy(controls.target).add(offset);
         if (Math.abs(nextDist - ctrl.desiredDistance) < 0.25) {
@@ -606,7 +586,7 @@ export function FestivalMap3DView({
       }
 
       // Auto-orbit rotation when 3D Orbit toggle is active
-      if (autoOrbitRef.current && !reducedMotion) {
+      if (autoOrbitRef.current) {
         const offset = camera.position.clone().sub(controls.target);
         offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.26);
         camera.position.copy(controls.target).add(offset);
@@ -618,12 +598,13 @@ export function FestivalMap3DView({
       // Clamp pan target gently to the NIBIRU coastal grounds so user never gets lost
       controls.target.x = THREE.MathUtils.clamp(controls.target.x, -46, 46);
       controls.target.z = THREE.MathUtils.clamp(controls.target.z, -44, 46);
-      controls.target.y = 0;
+      controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0, 4);
 
       // Update animated environment, Ferris Wheel, stage spotlights & route textures
       if (!reducedMotion) {
         env.update(elapsedSec, false);
         models.update(elapsedSec, false);
+        animateDistrict(elapsedSec);
 
         for (const rt of ctrl.routeTextures) {
           rt.offset.x = -(elapsedSec * 1.35) % 1;
@@ -633,11 +614,9 @@ export function FestivalMap3DView({
         const pulseA = (elapsedSec * 0.55) % 1;
         const pulseB = (elapsedSec * 0.55 + 0.5) % 1;
         startRadarA.scale.setScalar(0.65 + pulseA * 2.1);
-        (startRadarA.material as THREE.MeshBasicMaterial).opacity =
-          (1 - pulseA) * 0.78;
+        (startRadarA.material as THREE.MeshBasicMaterial).opacity = (1 - pulseA) * 0.78;
         startRadarB.scale.setScalar(0.65 + pulseB * 2.1);
-        (startRadarB.material as THREE.MeshBasicMaterial).opacity =
-          (1 - pulseB) * 0.78;
+        (startRadarB.material as THREE.MeshBasicMaterial).opacity = (1 - pulseB) * 0.78;
         pinDot.position.y = 1.35 + Math.sin(elapsedSec * 3.2) * 0.16;
 
         needsRender = true;
@@ -656,11 +635,7 @@ export function FestivalMap3DView({
         }
 
         // Gently scale badges down when zoomed far out so labels stay uncluttered
-        const badgeScale = THREE.MathUtils.clamp(
-          dist > 145 ? 145 / dist : 1,
-          0.66,
-          1,
-        );
+        const badgeScale = THREE.MathUtils.clamp(dist > 145 ? 145 / dist : 1, 0.66, 1);
 
         // Project 3D anchor points to crisp HTML overlays
         projectEl(entryPinRef.current, models.entryAnchor, badgeScale);
@@ -706,12 +681,8 @@ export function FestivalMap3DView({
       const isChained = stopIndexById.has(venue.id);
       const isPreview = previewVenueId === venue.id;
       const matchesCategory =
-        activeCategory === null ||
-        activeCategory === 'all' ||
-        venue.category === activeCategory;
-      const isDimmed =
-        !isChained &&
-        (!venue.isLive || (activeCategory !== null && !matchesCategory));
+        activeCategory === null || activeCategory === 'all' || venue.category === activeCategory;
+      const isDimmed = !isChained && (!venue.isLive || (activeCategory !== null && !matchesCategory));
 
       handle.setVisualState({
         isLive: venue.isLive,
@@ -726,22 +697,14 @@ export function FestivalMap3DView({
     for (const stage of ALL_STAGE_ANCHORS) {
       const sh = ctrl.models.stageHandles.get(stage.id);
       if (!sh) continue;
-      const isHl =
-        windowContext?.toStage === stage.id || startPoint.id === stage.id;
+      const isHl = windowContext?.toStage === stage.id || startPoint.id === stage.id;
       sh.setHighlighted(isHl);
     }
 
     // Move 3D pulsing start beacon to current startPoint
     ctrl.startMarkerGroup.position.copy(coordsToWorld(startPoint.coords, 0));
     ctrl.requestRender();
-  }, [
-    allVenues,
-    activeCategory,
-    previewVenueId,
-    stopIndexById,
-    startPoint,
-    windowContext?.toStage,
-  ]);
+  }, [allVenues, activeCategory, previewVenueId, stopIndexById, startPoint, windowContext?.toStage]);
 
   // Rebuild elevated 3D animated route ribbons whenever stops/preview/onward target change
   useEffect(() => {
@@ -811,7 +774,7 @@ export function FestivalMap3DView({
       addAnimatedRouteRibbon(
         prevCoord,
         stop.coords,
-        routeConfirmed ? '#1F9A3B' : '#2DBE4E',
+        routeConfirmed ? '#1F9A3B' : '#ff7128',
         routeConfirmed ? '#EAFFF0' : '#C8F2D2',
         0.34,
         0.72,
@@ -821,9 +784,7 @@ export function FestivalMap3DView({
     }
 
     const lastChainedCoords =
-      chainedStops.length > 0
-        ? chainedStops[chainedStops.length - 1].coords
-        : startPoint.coords;
+      chainedStops.length > 0 ? chainedStops[chainedStops.length - 1].coords : startPoint.coords;
 
     // 2. Preview candidate segment
     if (previewVenue) {
@@ -831,7 +792,7 @@ export function FestivalMap3DView({
       addAnimatedRouteRibbon(
         lastChainedCoords,
         previewVenue.coords,
-        infeasible ? '#FF5A1F' : '#FF3E8E',
+        infeasible ? '#FF5A1F' : '#ff7128',
         infeasible ? '#FFD9C9' : '#FFD1E3',
         0.28,
         0.66,
@@ -851,7 +812,7 @@ export function FestivalMap3DView({
       addAnimatedRouteRibbon(
         finalEndpoint,
         nextStageAnchor.coords,
-        infeasible ? '#FF5A1F' : '#2DBE4E',
+        infeasible ? '#FF5A1F' : '#ff7128',
         infeasible ? '#FFD9C9' : '#C8F2D2',
         0.22,
         0.88,
@@ -860,19 +821,43 @@ export function FestivalMap3DView({
     }
 
     ctrl.requestRender();
-  }, [
-    startPoint.coords,
-    chainedStops,
-    previewVenue,
-    previewOption,
-    nextStageAnchor,
-    routeConfirmed,
-  ]);
+  }, [startPoint.coords, chainedStops, previewVenue, previewOption, nextStageAnchor, routeConfirmed]);
 
+  const viewFrom = useCallback((fromAbove: boolean, focus?: THREE.Vector3) => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    setBird(fromAbove);
+    setAutoOrbit(false);
+    ctrl.intro = null;
+    ctrl.desiredDistance = null;
+    const target = focus ? focus.clone() : DEFAULT_TARGET.clone();
+    target.y = focus ? 4 : 0;
+    const distance = Math.max(142, 140 / Math.max(0.72, ctrl.camera.aspect));
+    ctrl.desiredTarget = target;
+    ctrl.desiredCameraPos = focus
+      ? target.clone().add(new THREE.Vector3(-18, 37, 42))
+      : fromAbove
+        ? new THREE.Vector3(0, distance, 11)
+        : getDefaultCameraPosition(ctrl.camera.aspect);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ctrl.camera.position.copy(ctrl.desiredCameraPos);
+      ctrl.controls.target.copy(target);
+    }
+    ctrl.requestRender();
+  }, []);
+  useEffect(() => {
+    const id = fly?.id ?? cameraFocusVenueId;
+    if (!id) return;
+    setIsExpanded(false);
+    const v = venuesByIdRef.current.get(id);
+    if (v) viewFrom(false, coordsToWorld(v.coords));
+  }, [fly, cameraFocusVenueId, viewFrom]);
   const resetCamera = useCallback(() => {
+    setBird(false);
     setAutoOrbit(false);
     const ctrl = controllerRef.current;
     if (!ctrl) return;
+    ctrl.intro = null;
     const aspect = ctrl.camera.aspect || 1;
     ctrl.desiredDistance = null;
     ctrl.desiredCameraPos = getDefaultCameraPosition(aspect);
@@ -883,11 +868,10 @@ export function FestivalMap3DView({
   const adjustZoom = useCallback((direction: 'in' | 'out') => {
     const ctrl = controllerRef.current;
     if (!ctrl) return;
+    ctrl.intro = null;
     ctrl.desiredCameraPos = null;
     ctrl.desiredTarget = null;
-    const currentDist =
-      ctrl.desiredDistance ??
-      ctrl.camera.position.distanceTo(ctrl.controls.target);
+    const currentDist = ctrl.desiredDistance ?? ctrl.camera.position.distanceTo(ctrl.controls.target);
     const factor = direction === 'in' ? 0.72 : 1.38;
     ctrl.desiredDistance = THREE.MathUtils.clamp(
       currentDist * factor,
@@ -897,10 +881,51 @@ export function FestivalMap3DView({
     ctrl.requestRender();
   }, []);
 
-  const hoveredVenue = hoveredVenueId
-    ? allVenues.find((v) => v.id === hoveredVenueId) ?? null
-    : null;
+  const hoveredVenue = hoveredVenueId ? (allVenues.find((v) => v.id === hoveredVenueId) ?? null) : null;
 
+  if (webglFailed) {
+    return (
+      <section className="relative flat-plan" aria-label="Plan interactiv NIBIRU">
+        <div>
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            {FESTIVAL_ROADS.map((road) => (
+              <polyline
+                key={road.id}
+                points={road.points.map((p) => p.x + ',' + p.y).join(' ')}
+                stroke="#44454d"
+                strokeWidth={road.width * 0.56}
+                strokeLinejoin="round"
+                fill="none"
+              />
+            ))}
+          </svg>
+          {ALL_STAGE_ANCHORS.map((stage) => (
+            <span key={stage.id} style={{ left: stage.coords.x + '%', top: stage.coords.y + '%' }}>
+              {stage.shortLabel}
+            </span>
+          ))}
+          {allVenues.map((v) => (
+            <button
+              key={v.id}
+              title={v.name}
+              aria-label={v.name}
+              aria-pressed={previewVenueId === v.id || chainedStops.some((stop) => stop.id === v.id)}
+              disabled={!v.isLive}
+              style={{
+                left: v.coords.x + '%',
+                top: v.coords.y + '%',
+                color: CATEGORY_BRAND[v.category].hex,
+              }}
+              onClick={() => onSelectVenue(v.id)}
+            >
+              <i />
+            </button>
+          ))}
+        </div>
+        <p>Plan 2D · Alege o locație</p>
+      </section>
+    );
+  }
   return (
     <section
       aria-label="Hartă interactivă 3D NIBIRU"
@@ -913,22 +938,11 @@ export function FestivalMap3DView({
     >
       {/* Interactive Three.js WebGL stage */}
       <div ref={stageWrapRef} className="relative h-full w-full cursor-grab active:cursor-grabbing">
-        {webglFailed ? (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-asphalt p-6 text-center">
-            <p className="text-[16px] font-extrabold text-lane">
-              Harta 3D nu merge pe acest dispozitiv
-            </p>
-            <p className="max-w-xs text-[14px] text-ink-2">
-              Poți alege în continuare locațiile live din lista de mai jos.
-            </p>
-          </div>
-        ) : (
-          <canvas ref={canvasRef} className="block h-full w-full outline-none" />
-        )}
+        <canvas ref={canvasRef} className="block h-full w-full outline-none" />
 
         {/* Projected 3D-to-2D pins & landmark labels */}
         {!webglFailed ? (
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="map-labels pointer-events-none absolute inset-0 overflow-hidden">
             <div
               ref={entryPinRef}
               className="pointer-events-none absolute top-0 left-0 will-change-transform"
@@ -957,10 +971,13 @@ export function FestivalMap3DView({
                     if (el) stagePinRefs.current.set(stage.id, el);
                     else stagePinRefs.current.delete(stage.id);
                   }}
-                  className="pointer-events-none absolute top-0 left-0 will-change-transform"
+                  className="stage-anchor pointer-events-auto absolute top-0 left-0 will-change-transform"
                   style={{ opacity: 0 }}
                 >
-                  <span
+                  <button
+                    type="button"
+                    aria-label={'Vezi ' + stage.shortLabel}
+                    onClick={() => viewFrom(false, coordsToWorld(stage.coords))}
                     className={cn(
                       'road-sign inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1 text-[12px] font-extrabold tracking-[0.06em] uppercase',
                       `sign-${brand.tone}`,
@@ -969,7 +986,7 @@ export function FestivalMap3DView({
                   >
                     {isNextTarget ? <IconStage size={13} /> : null}
                     {stage.shortLabel}
-                  </span>
+                  </button>
                 </div>
               );
             })}
@@ -1002,6 +1019,7 @@ export function FestivalMap3DView({
                   }}
                   type="button"
                   id={`map-venue-pin-${venue.id}`}
+                  data-focused={isPreview || isChained}
                   aria-label={`${venue.name}${venue.isLive ? ' (Live)' : ' (Fără date)'}`}
                   disabled={!venue.isLive && !isChained}
                   onClick={(e) => {
@@ -1014,7 +1032,9 @@ export function FestivalMap3DView({
                   className={cn(
                     'absolute top-0 left-0 will-change-transform',
                     isChained ? 'z-30' : isPreview || isHovered ? 'z-20' : 'z-10',
-                    venue.isLive || isChained ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none',
+                    venue.isLive || isChained
+                      ? 'pointer-events-auto cursor-pointer'
+                      : 'pointer-events-none',
                   )}
                 >
                   {isChained ? (
@@ -1060,7 +1080,9 @@ export function FestivalMap3DView({
                       className="inline-flex h-5 w-5 items-center justify-center rounded-full ring-[3px] ring-ink shadow-[0_3px_8px_rgb(0_0_0/0.6)] transition-transform hover:scale-125"
                       style={{ backgroundColor: brand.hex }}
                     />
-                  ) : null}
+                  ) : (
+                    <span className="offline-dot" />
+                  )}
                 </button>
               );
             })}
@@ -1071,7 +1093,7 @@ export function FestivalMap3DView({
       {/* Bottom-left status sign */}
       <div
         role="status"
-        className="pointer-events-none absolute bottom-3 left-3 z-20 max-w-[calc(100%-1.5rem)] rounded-[12px] bg-paper px-3 py-2 text-ink shadow-[0_8px_16px_-6px_rgb(0_0_0/0.7)] sm:max-w-[60%]"
+        className="map-status pointer-events-none absolute bottom-3 left-3 z-20 max-w-[calc(100%-1.5rem)] rounded-[12px] bg-paper px-3 py-2 text-ink shadow-[0_8px_16px_-6px_rgb(0_0_0/0.7)] sm:max-w-[60%]"
       >
         {chainedStops.length > 0 ? (
           <>
@@ -1106,9 +1128,7 @@ export function FestivalMap3DView({
           </>
         ) : previewVenue ? (
           <>
-            <p className="truncate text-[13px] font-extrabold">
-              {previewVenue.name}
-            </p>
+            <p className="truncate text-[13px] font-extrabold">{previewVenue.name}</p>
             <p className="flex items-center gap-1 truncate font-mono text-[11px] font-semibold text-ink/75 tabular-nums">
               <IconWalk size={12} />{' '}
               {getWalkMinutesBetweenCoords(
@@ -1117,8 +1137,7 @@ export function FestivalMap3DView({
                   : startPoint.coords,
                 previewVenue.coords,
               )}
-              m drum · tură {previewVenue.serviceMinutes}m (max{' '}
-              {previewVenue.batchCapacity} pers.)
+              m drum · tură {previewVenue.serviceMinutes}m (max {previewVenue.batchCapacity} pers.)
             </p>
           </>
         ) : hoveredVenue ? (
@@ -1134,18 +1153,32 @@ export function FestivalMap3DView({
             <p className="flex items-center gap-1.5 truncate text-[13px] font-extrabold">
               <LiveBeacon live /> {liveCount} {liveCount === 1 ? 'locație' : 'locații'} LIVE
             </p>
-            <p className="truncate text-[11px] font-semibold text-ink/70">Alege o categorie mai jos</p>
+            <p className="truncate text-[11px] font-semibold text-ink/70">
+              Alege o categorie sau apasă pe hartă
+            </p>
           </>
         )}
       </div>
 
+      <div className="view-tabs">
+        <button aria-pressed={!bird} onClick={() => viewFrom(false)}>
+          3D
+        </button>
+        <button aria-pressed={bird} onClick={() => viewFrom(true)}>
+          Plan
+        </button>
+      </div>
       {/* Top-right orbit / reset / expand / zoom controls */}
-      <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-2">
+      <div className="map-buttons absolute top-3 right-3 z-20 flex flex-col items-end gap-2">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             id="map-3d-orbit-btn"
-            onClick={() => setAutoOrbit((prev) => !prev)}
+            onClick={() => {
+              setBird(false);
+              setAutoOrbit((prev) => !prev);
+            }}
+            aria-label="Rotire automată"
             aria-pressed={autoOrbit}
             className={cn(
               'inline-flex h-10 items-center gap-1.5 rounded-[10px] px-2.5 text-[12px] font-extrabold transition cursor-pointer active:scale-95 shadow-[0_6px_12px_-6px_rgb(0_0_0/0.8)]',
@@ -1210,7 +1243,7 @@ export function FestivalMap3DView({
       {/* Gesture hint (desktop only; on phones the status sign owns the bottom) */}
       <div className="pointer-events-none absolute right-3 bottom-3 z-10 hidden sm:block">
         <span className="rounded-full bg-ink/80 px-2.5 py-1 text-[11px] font-semibold text-lane">
-          Trage 3D · Pinch/Scroll zoom · Atinge locațiile LIVE
+          Trage pentru rotire · Scroll pentru zoom
         </span>
       </div>
     </section>

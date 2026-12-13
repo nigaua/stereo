@@ -1,0 +1,18 @@
+SetRoute uses illustrative live performance photos for its fictional festival lineup.
+Source pages on Unsplash, in file order. https://unsplash.com/license
+0.jpg  https://unsplash.com/photos/dj-performing-for-a-crowd-with-stage-lights-VUgiRWaoLbc
+1.jpg  https://unsplash.com/photos/silhouette-of-a-person-singing-on-stage-with-spotlights-0dbnmJO1uyI
+2.jpg  https://unsplash.com/photos/concert-crowd-with-hands-raised-under-stage-lights-oqT3wEEu3ds
+3.jpg  https://unsplash.com/photos/man-singing-into-a-microphone-on-stage-YoA0kMPjtIA
+4.jpg  https://unsplash.com/photos/crowd-at-concert-with-stage-lights-MCYWCjV8Jlo
+5.jpg  https://unsplash.com/photos/a-woman-sings-into-a-microphone-on-stage-with-lights-YcRTpTCTQu8
+6.jpg  https://unsplash.com/photos/a-rapper-performs-on-stage-with-bright-lights-6A9-vMjd998
+7.jpg  https://unsplash.com/photos/dj-performing-with-turntables-and-mixer-at-night-AAtlodDWJcU
+8.jpg  https://unsplash.com/photos/a-blonde-singer-performs-on-stage-with-smoke-and-lighting-FIabpZvQJ68
+9.jpg  https://unsplash.com/photos/crowd-dancing-in-a-dimly-lit-club-with-stage-lights-AfZx8-BBn-4
+10.jpg  https://unsplash.com/photos/singer-performing-on-stage-with-blue-spotlights-nYlDnPUKdpc
+11.jpg  https://unsplash.com/photos/a-woman-standing-in-front-of-a-microphone-at-a-concert-CYUzILlRgBo
+12.jpg  https://unsplash.com/photos/a-dj-performing-with-turntables-at-a-party-ehLkgGP_M-U
+13.jpg  https://unsplash.com/photos/rapper-performing-on-stage-for-an-audience-wQ9SWUYTvpg
+14.jpg  https://unsplash.com/photos/crowd-enjoying-a-concert-with-confetti-and-lights-u0eSZmbk-H0
+15.jpg  https://unsplash.com/photos/dj-mixing-music-on-turntables-and-laptop-xs5uXrgf9hc

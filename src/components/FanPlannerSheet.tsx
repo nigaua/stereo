@@ -39,15 +39,12 @@ export interface ChatMessage {
 export const WELCOME_CHAT_MESSAGE: ChatMessage = {
   id: 'welcome',
   role: 'assistant',
-  text: 'Spune-mi simplu câți sunteți, unde vă aflați și ce vreți să faceți (activități, mâncare, bar, WC, concerte). Mă ocup eu de tot programul și rezervările voastre!',
+  text: 'Unde sunteți și ce ați vrea să faceți până la următorul concert? Spune-mi câți sunteți ca să verific locurile disponibile.',
 };
 
 const DEFAULT_CREW_MESSAGES: readonly ChatMessage[] = [WELCOME_CHAT_MESSAGE];
 
-function renderInlineCodeTokens(
-  segment: string,
-  keyPrefix: string,
-): React.ReactNode {
+function renderInlineCodeTokens(segment: string, keyPrefix: string): React.ReactNode {
   const codeParts = segment.split(/(`[^`\n]+`)/g);
   if (codeParts.length <= 1) return segment;
   return codeParts.map((cp, i) => {
@@ -67,9 +64,7 @@ function renderInlineCodeTokens(
 
 export function renderFormattedChatText(text: string): React.ReactNode {
   const normalizedBullets = text.replace(/^[ \t]*[-*][ \t]+/gm, '• ');
-  const parts = normalizedBullets.split(
-    /(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\s][^*\n]*[^*\s]\*)/g,
-  );
+  const parts = normalizedBullets.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\s][^*\n]*[^*\s]\*)/g);
   if (parts.length <= 1) return normalizedBullets;
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
@@ -113,16 +108,11 @@ export function appendCrewScopedMessage(
 }
 
 export function deriveAssistantReplyActions(
-  turn: Pick<
-    ClientAgentTurnResult,
-    'toolCallsExecuted' | 'uiDirectives' | 'snapshot'
-  >,
+  turn: Pick<ClientAgentTurnResult, 'toolCallsExecuted' | 'uiDirectives' | 'snapshot'>,
   targetCrewId: string,
 ): ChatMessageAction[] {
   const actions: ChatMessageAction[] = [];
-  const okToolNames = new Set(
-    turn.toolCallsExecuted.filter((t) => t.ok).map((t) => t.name),
-  );
+  const okToolNames = new Set(turn.toolCallsExecuted.filter((t) => t.ok).map((t) => t.name));
 
   const hasMapDirective =
     turn.uiDirectives?.activeTab === 'map' ||
@@ -151,20 +141,14 @@ export function deriveAssistantReplyActions(
   if (touchedPassOrStandby && turn.snapshot) {
     const hasActivePass =
       Object.values(turn.snapshot.bookings).some(
-        (b) =>
-          b.crewId === targetCrewId &&
-          (b.status === 'CONFIRMED' || b.status === 'CHECKED_IN'),
+        (b) => b.crewId === targetCrewId && (b.status === 'CONFIRMED' || b.status === 'CHECKED_IN'),
       ) ||
       Object.values(turn.snapshot.flowPasses).some(
         (fp) => fp.crewId === targetCrewId && fp.status === 'ACTIVE',
       );
 
-    const hasActiveStandby = Object.values(
-      turn.snapshot.standbyRequests,
-    ).some(
-      (r) =>
-        r.crewId === targetCrewId &&
-        (r.status === 'WAITING' || r.status === 'OFFER_PENDING'),
+    const hasActiveStandby = Object.values(turn.snapshot.standbyRequests).some(
+      (r) => r.crewId === targetCrewId && (r.status === 'WAITING' || r.status === 'OFFER_PENDING'),
     );
 
     if (hasActivePass) {
@@ -198,30 +182,18 @@ export interface FanPlannerSheetProps {
   onUiDirectives: (directives: AgentUiDirectives) => void;
 }
 
-export function FanPlannerSheet({
-  crewId,
-  open,
-  onOpenChange,
-  onUiDirectives,
-}: FanPlannerSheetProps) {
+export function FanPlannerSheet({ crewId, open, onOpenChange, onUiDirectives }: FanPlannerSheetProps) {
   const motionKit = useBrandMotion();
-  const { snapshot, myCrew, myFlowPasses, myPendingEscrows } =
-    useFestivalStore(crewId);
+  const { snapshot, myCrew, myFlowPasses, myPendingEscrows } = useFestivalStore(crewId);
 
   const [input, setInput] = useState('');
-  const [sendingByCrewId, setSendingByCrewId] = useState<
-    Record<string, boolean>
-  >({});
-  const [messagesByCrewId, setMessagesByCrewId] = useState<
-    Record<string, ChatMessage[]>
-  >({});
-  const [dismissedReroutesByCrewId, setDismissedReroutesByCrewId] = useState<
-    Record<string, string[]>
-  >({});
-  const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
-  const [sheetOfferFeedback, setSheetOfferFeedback] = useState<string | null>(
-    null,
+  const [sendingByCrewId, setSendingByCrewId] = useState<Record<string, boolean>>({});
+  const [messagesByCrewId, setMessagesByCrewId] = useState<Record<string, ChatMessage[]>>({});
+  const [dismissedReroutesByCrewId, setDismissedReroutesByCrewId] = useState<Record<string, string[]>>(
+    {},
   );
+  const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
+  const [sheetOfferFeedback, setSheetOfferFeedback] = useState<string | null>(null);
 
   const messages = messagesByCrewId[crewId] ?? DEFAULT_CREW_MESSAGES;
   const sending = Boolean(sendingByCrewId[crewId]);
@@ -263,10 +235,7 @@ export function FanPlannerSheet({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onOpenChange]);
 
-  const handleSheetOfferDecision = async (
-    escrowId: string,
-    decision: 'ACCEPT' | 'DECLINE',
-  ) => {
+  const handleSheetOfferDecision = async (escrowId: string, decision: 'ACCEPT' | 'DECLINE') => {
     if (offerBusyId) return;
     const targetCrewId = crewId;
     setOfferBusyId(escrowId);
@@ -281,9 +250,7 @@ export function FanPlannerSheet({
         setSheetOfferFeedback(res.messageRo);
       }
     } catch (err) {
-      setSheetOfferFeedback(
-        err instanceof Error ? err.message : 'Nu s-a putut salva răspunsul.',
-      );
+      setSheetOfferFeedback(err instanceof Error ? err.message : 'Nu s-a putut salva răspunsul.');
     } finally {
       setOfferBusyId(null);
     }
@@ -306,9 +273,7 @@ export function FanPlannerSheet({
       }
     } catch (err) {
       if (targetCrewId === latestCrewIdRef.current) {
-        setSheetOfferFeedback(
-          err instanceof Error ? err.message : 'Nu s-a putut schimba oprirea.',
-        );
+        setSheetOfferFeedback(err instanceof Error ? err.message : 'Nu s-a putut schimba oprirea.');
       }
     } finally {
       setOfferBusyId(null);
@@ -325,9 +290,7 @@ export function FanPlannerSheet({
       role: 'user',
       text: trimmed,
     };
-    setMessagesByCrewId((prev) =>
-      appendCrewScopedMessage(prev, targetCrewId, userMsg),
-    );
+    setMessagesByCrewId((prev) => appendCrewScopedMessage(prev, targetCrewId, userMsg));
     setInput('');
     setSendingByCrewId((prev) => ({ ...prev, [targetCrewId]: true }));
     if (!open) onOpenChange(true);
@@ -357,9 +320,7 @@ export function FanPlannerSheet({
           id: `err_${Date.now()}`,
           role: 'assistant',
           text:
-            err instanceof Error
-              ? err.message
-              : 'Nu am putut procesa cererea acum. Încearcă din nou.',
+            err instanceof Error ? err.message : 'Nu am putut procesa cererea acum. Încearcă din nou.',
         }),
       );
     } finally {
@@ -369,29 +330,6 @@ export function FanPlannerSheet({
 
   return (
     <>
-      {/* Persistent compact floating planner bar at bottom of /app */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:max-w-lg">
-        <button
-          type="button"
-          id="open-ai-planner-bar-btn"
-          data-testid="open-ai-planner-bar-btn"
-          onClick={() => onOpenChange(true)}
-          className="pointer-events-auto sticker flex min-h-[52px] w-full items-center justify-between gap-2.5 bg-ink px-4 py-2.5 text-left text-paper transition-transform hover:-translate-y-0.5 active:scale-[0.99] cursor-pointer"
-        >
-          <span className="flex min-w-0 items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-arrow text-ink">
-              <Sparkles className="h-4 w-4" strokeWidth={2.5} />
-            </span>
-            <span className="truncate text-[14px] font-extrabold">
-              Spune ce vrei să faci și îți pregătim ruta…
-            </span>
-          </span>
-          <span className="shrink-0 rounded-[8px] bg-arrow px-2.5 py-1 font-mono text-[11px] font-extrabold text-ink uppercase">
-            Plan rapid
-          </span>
-        </button>
-      </div>
-
       {/* Expandable Conversational Planner Sheet */}
       <AnimatePresence>
         {open ? (
@@ -426,7 +364,7 @@ export function FanPlannerSheet({
                         id="fan-planner-sheet-title"
                         className="text-[16px] leading-tight font-extrabold"
                       >
-                        Planificator Rapid SetRoute
+                        Plan rapid
                       </h2>
                       {myCrew?.joinCode ? (
                         <span className="rounded-[6px] border border-ink bg-paper px-1.5 py-0.5 font-mono text-[10.5px] font-extrabold text-pink-deep">
@@ -435,7 +373,9 @@ export function FanPlannerSheet({
                       ) : null}
                     </div>
                     <p className="truncate text-[12px] font-semibold text-ink-2">
-                      Spune-ți dorința · noi rezolvăm rezervările și traseul
+                      {snapshot.opsConfig.geminiConfigured
+                        ? 'Traseu și rezervări pentru grup'
+                        : 'Mod local · pentru grupul tău'}
                     </p>
                   </div>
                 </div>
@@ -450,9 +390,7 @@ export function FanPlannerSheet({
               </div>
 
               {/* Inline Pending Agree/Refuse Offer & Queue Reroute Banner so notifications are never hidden behind the modal backdrop */}
-              {myPendingEscrows.length > 0 ||
-              queueReroutes.length > 0 ||
-              sheetOfferFeedback ? (
+              {myPendingEscrows.length > 0 || queueReroutes.length > 0 || sheetOfferFeedback ? (
                 <div className="space-y-2 border-b-2 border-ink bg-arrow-soft/65 px-4 py-2.5">
                   {myPendingEscrows.map((escrow) => {
                     const myHop = escrow.hops.find((h) => h.crewId === crewId);
@@ -478,8 +416,7 @@ export function FanPlannerSheet({
                             </p>
                             <p className="mt-0.5 text-[12.5px] leading-snug font-semibold text-ink-2">
                               <strong className="text-ink">
-                                {myHop.toVenueName} · {myHop.toSessionStartHHMM}
-                                –{myHop.toSessionEndHHMM}
+                                {myHop.toVenueName} · {myHop.toSessionStartHHMM}–{myHop.toSessionEndHHMM}
                               </strong>{' '}
                               ({myHop.partySize} pers.)
                             </p>
@@ -497,12 +434,7 @@ export function FanPlannerSheet({
                               type="button"
                               data-testid={`sheet-accept-offer-btn-${escrow.id}`}
                               disabled={offerBusyId !== null}
-                              onClick={() =>
-                                void handleSheetOfferDecision(
-                                  escrow.id,
-                                  'ACCEPT',
-                                )
-                              }
+                              onClick={() => void handleSheetOfferDecision(escrow.id, 'ACCEPT')}
                               className="road-sign sign-green inline-flex min-h-[42px] items-center justify-center gap-1.5 px-2.5 text-[13px] font-extrabold cursor-pointer active:scale-95 disabled:opacity-50"
                             >
                               <IconCheck size={15} />
@@ -512,12 +444,7 @@ export function FanPlannerSheet({
                               type="button"
                               data-testid={`sheet-decline-offer-btn-${escrow.id}`}
                               disabled={offerBusyId !== null}
-                              onClick={() =>
-                                void handleSheetOfferDecision(
-                                  escrow.id,
-                                  'DECLINE',
-                                )
-                              }
+                              onClick={() => void handleSheetOfferDecision(escrow.id, 'DECLINE')}
                               className="road-sign sign-paper inline-flex min-h-[42px] items-center justify-center px-2.5 text-[13px] font-extrabold cursor-pointer active:scale-95 disabled:opacity-50"
                             >
                               Refuză
@@ -543,11 +470,8 @@ export function FanPlannerSheet({
                             Coadă mare la {alert.oldVenue.name}
                           </p>
                           <p className="mt-0.5 text-[12.5px] leading-snug font-semibold text-ink-2">
-                            Schimbi pe{' '}
-                            <strong className="text-ink">
-                              {alert.newVenue.name}
-                            </strong>{' '}
-                            și câștigi ~{alert.minutesSaved} min?
+                            Schimbi pe <strong className="text-ink">{alert.newVenue.name}</strong> și
+                            câștigi ~{alert.minutesSaved} min?
                           </p>
                         </div>
                       </div>
@@ -615,12 +539,8 @@ export function FanPlannerSheet({
                         : 'mr-auto bg-paper-dim text-ink',
                     )}
                   >
-                    <p className="whitespace-pre-line">
-                      {renderFormattedChatText(m.text)}
-                    </p>
-                    {m.role === 'assistant' &&
-                    m.actions &&
-                    m.actions.length > 0 ? (
+                    <p className="whitespace-pre-line">{renderFormattedChatText(m.text)}</p>
+                    {m.role === 'assistant' && m.actions && m.actions.length > 0 ? (
                       <div className="mt-2.5 flex flex-wrap gap-2">
                         {m.actions.map((act) => (
                           <button
@@ -633,16 +553,10 @@ export function FanPlannerSheet({
                             }}
                             className={cn(
                               'road-sign inline-flex min-h-[40px] items-center gap-1.5 px-3 text-[12.5px] font-extrabold cursor-pointer active:scale-95',
-                              act.kind === 'VIEW_MAP'
-                                ? 'sign-blue'
-                                : 'sign-green',
+                              act.kind === 'VIEW_MAP' ? 'sign-blue' : 'sign-green',
                             )}
                           >
-                            {act.kind === 'VIEW_MAP' ? (
-                              <IconPin size={14} />
-                            ) : (
-                              <IconTicket size={14} />
-                            )}
+                            {act.kind === 'VIEW_MAP' ? <IconPin size={14} /> : <IconTicket size={14} />}
                             <span>{act.label}</span>
                           </button>
                         ))}
@@ -661,7 +575,7 @@ export function FanPlannerSheet({
                 {/* Quick 1-tap example pills */}
                 <div className="pt-1">
                   <p className="mb-1.5 text-[11px] font-extrabold tracking-[0.06em] text-ink-3 uppercase">
-                    Exemple rapide (1 tap):
+                    Încearcă o întrebare
                   </p>
                   <div className="flex flex-col gap-1.5">
                     {QUICK_SUGGESTIONS.map((s) => (

@@ -1,57 +1,46 @@
 @import "tailwindcss";
 
 /*
- * SetRoute brand world — "Paper Zine & Ripped Sticker"
- * Sunlit newsprint ground · hand-cut cardstock · xerox halftone black road
- * creased hot-pink poster lettering · ultramarine ink outlines & stamps · green route arrow.
- * Strictly locked to the official logo's 5 physical inks.
+ * SetRoute brand world — "Road Sticker Sheet"
+ * Halftone asphalt ground · white die-cut stickers · cracked hot-pink bubble lettering
+ * outlined in ultramarine · the green route arrow as the only primary action.
  */
 @theme {
-  /* 5-ink logo palette */
-  --color-paper-bg: #f5f0e4;
-  --color-paper: #fffdf8;
-  --color-paper-dim: #eae3d3;
-  --color-paper-edge: #d8ceb8;
-  --color-tape: #efe4c6;
-
-  --color-ink: #141414;
-  --color-ink-2: #4b463e;
-  --color-ink-3: #70695e;
-  --color-asphalt: #141414;
-  --color-asphalt-raised: #23211f;
-  --color-asphalt-high: #34312d;
-  --color-lane: #fffdf8;
-
+  /* Brand palette */
+  --color-asphalt: #121212;
+  --color-asphalt-raised: #1c1c1e;
+  --color-asphalt-high: #2a2a2d;
+  --color-paper: #fbf8f2;
+  --color-paper-dim: #e9e4da;
+  --color-lane: #f2efe8;
+  --color-ink: #121212;
+  --color-ink-2: #a8a39a;
+  --color-ink-3: #8a857c;
   --color-pink: #ff3e8e;
-  --color-pink-deep: #d61b68;
-  --color-pink-soft: #ffd6e8;
-
+  --color-pink-deep: #e0206f;
+  --color-pink-soft: #ffd1e3;
   --color-ultramarine: #2e33e6;
-  --color-ultramarine-deep: #1e22b5;
-  --color-ultramarine-soft: #dfe2ff;
-
+  --color-ultramarine-soft: #c9cbff;
   --color-arrow: #2dbe4e;
-  --color-arrow-deep: #1a8a34;
-  --color-arrow-soft: #d2f6da;
+  --color-arrow-deep: #1f9a3b;
+  --color-arrow-soft: #c8f2d2;
+  --color-signal: #ffd23f;
+  --color-signal-soft: #fff1bd;
+  --color-mint: #7cf0a6;
+  --color-stop: #ff5a1f;
+  --color-stop-soft: #ffd9c9;
 
-  /* Semantic aliases mapped strictly into the 5 logo inks */
-  --color-signal: #ff3e8e;
-  --color-signal-soft: #ffd6e8;
-  --color-mint: #ffd6e8;
-  --color-stop: #d61b68;
-  --color-stop-soft: #ffd6e8;
-
-  /* Legacy aliases kept for compatibility */
-  --color-night-bg: #f5f0e4;
-  --color-night-surface: #fffdf8;
-  --color-night-elevated: #eae3d3;
-  --color-night-ink: #141414;
-  --color-night-secondary: #4b463e;
-  --color-night-muted: #70695e;
+  /* Legacy aliases (kept so older class names resolve to the brand world) */
+  --color-night-bg: #121212;
+  --color-night-surface: #1c1c1e;
+  --color-night-elevated: #2a2a2d;
+  --color-night-ink: #f2efe8;
+  --color-night-secondary: #a8a39a;
+  --color-night-muted: #8a857c;
   --color-night-cobalt: #2e33e6;
   --color-night-emerald: #2dbe4e;
-  --color-night-amber: #ff3e8e;
-  --color-night-coral: #d61b68;
+  --color-night-amber: #ffd23f;
+  --color-night-coral: #ff5a1f;
 
   /* Typography */
   --font-display: "Bagel Fat One", "Overpass Variable", system-ui, sans-serif;
@@ -59,21 +48,20 @@
   --font-mono: "Overpass Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Radii */
-  --radius-sticker: 16px;
+  --radius-sticker: 18px;
   --radius-sign: 10px;
 
   /* Motion */
   --ease-drive: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-rip: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: var(--color-paper-bg);
-    color: var(--color-ink);
-    color-scheme: light;
+    background-color: var(--color-asphalt);
+    color: var(--color-lane);
+    color-scheme: dark;
     overflow-x: clip;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -86,14 +74,14 @@
   body {
     margin: 0;
     min-height: 100dvh;
-    color: var(--color-ink);
+    color: var(--color-lane);
     overflow-x: clip;
-    background-color: var(--color-paper-bg);
-    /* Tactile sunlit newsprint: fine paper-fiber grain + subtle paper warmth */
+    background-color: var(--color-asphalt);
+    /* Halftone asphalt: fine dot screen + soft grain */
     background-image:
-      radial-gradient(rgb(46 51 230 / 0.045) 0.75px, transparent 1.15px),
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.28 0 0 0 0 0.24 0 0 0 0 0.18 0 0 0 0.08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
-    background-size: 16px 16px, 180px 180px;
+      radial-gradient(rgb(255 255 255 / 0.055) 0.9px, transparent 1.25px),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 5px 5px, 160px 160px;
   }
 
   input,
@@ -141,232 +129,129 @@
   letter-spacing: 0.005em;
 }
 
-/* Tactile cardstock sticker: ink hairline + lifted paper shadow tinted with warm ink & ultramarine */
+/* Bubble lettering: pink face, ultramarine outline, paper die-cut outside */
+.bubble-text {
+  font-family: var(--font-display);
+  color: var(--color-pink);
+  -webkit-text-stroke: 0;
+  paint-order: stroke fill;
+  text-shadow:
+    0 0 0 var(--color-ultramarine),
+    1.5px 0 0 var(--color-ultramarine),
+    -1.5px 0 0 var(--color-ultramarine),
+    0 1.5px 0 var(--color-ultramarine),
+    0 -1.5px 0 var(--color-ultramarine),
+    1px 1px 0 var(--color-ultramarine),
+    -1px -1px 0 var(--color-ultramarine),
+    1px -1px 0 var(--color-ultramarine),
+    -1px 1px 0 var(--color-ultramarine),
+    0 6px 14px rgb(0 0 0 / 0.45);
+}
+
+/* Die-cut sticker surface */
 .sticker {
   position: relative;
   border-radius: var(--radius-sticker);
-  border: 2px solid var(--color-ink);
   box-shadow:
     0 0 0 3px var(--color-paper),
-    0 2px 3px rgb(20 20 20 / 0.1),
-    0 9px 18px -6px rgb(46 51 230 / 0.13),
-    0 12px 22px -12px rgb(20 20 20 / 0.26);
+    0 10px 18px -6px rgb(0 0 0 / 0.6),
+    0 2px 4px rgb(0 0 0 / 0.35);
 }
 
-/* Hand-cut polygonal corner badge (echoes the octagonal cut-out around the logo's "S") */
-.sticker-cut {
-  position: relative;
-  clip-path: polygon(
-    10px 0%,
-    calc(100% - 10px) 0%,
-    100% 10px,
-    100% calc(100% - 10px),
-    calc(100% - 10px) 100%,
-    10px 100%,
-    0% calc(100% - 10px),
-    0% 10px
-  );
-}
-
-/* Perforated concert ticket stub: circular side notches match the sunlit paper ground */
-.ticket-stub {
-  position: relative;
-  border-radius: 14px;
-  border: 2px solid var(--color-ink);
-  box-shadow:
-    0 0 0 3px var(--color-paper),
-    0 2px 3px rgb(20 20 20 / 0.1),
-    0 10px 18px -8px rgb(46 51 230 / 0.14),
-    0 12px 22px -12px rgb(20 20 20 / 0.24);
-}
-
-/* Paper crease & crack overlay for hot-pink poster surfaces (mirrors the logo's creased etRoute letters) */
+/* Paper crack overlay for pink stickers (mirrors the logo letters) */
 .crackle::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  opacity: 0.26;
+  opacity: 0.22;
   mix-blend-mode: multiply;
-  background-image:
-    linear-gradient(124deg, transparent 36%, rgb(255 253 248 / 0.45) 36.4%, rgb(20 20 20 / 0.18) 37%, transparent 38%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='140' fill='none' stroke='%236c0c37' stroke-width='1.15' stroke-linecap='round'%3E%3Cpath d='M8 22l18 6 9-4 14 9 6-3M40 120l10-14 15-3 6-12M120 12l-6 16 8 10-4 14 9 8M170 96l14-6 8 9 18-5M150 140l4-14 12-6M92 70l12 4 6-8 14 2M200 30l-10 12 4 10'/%3E%3C/svg%3E");
-  background-size: 100% 100%, 220px 140px;
-}
-
-/* Subtle Risograph Ben-Day halftone overlay for ultramarine or ink printed scraps */
-.halftone-overlay::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0.14;
-  background-image: radial-gradient(currentColor 1px, transparent 1.3px);
-  background-size: 6px 6px;
-}
-
-/* Semi-translucent masking tape holding posters & the 3D map onto the zine */
-.tape-strip {
-  background: linear-gradient(
-    90deg,
-    rgb(239 228 198 / 0.84) 0%,
-    rgb(246 239 218 / 0.92) 50%,
-    rgb(233 220 185 / 0.84) 100%
-  );
-  border-top: 1px solid rgb(255 253 248 / 0.65);
-  border-bottom: 1px solid rgb(20 20 20 / 0.12);
-  box-shadow: 0 2px 6px -2px rgb(20 20 20 / 0.22);
-  backdrop-filter: blur(1px);
-  clip-path: polygon(
-    0% 6%, 4% 0%, 96% 2%, 100% 8%,
-    98% 35%, 100% 62%, 97% 94%, 93% 100%,
-    5% 98%, 0% 90%, 2% 60%, 0% 34%
-  );
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='140' fill='none' stroke='%237a0f3d' stroke-width='1.1' stroke-linecap='round'%3E%3Cpath d='M8 22l18 6 9-4 14 9 6-3M40 120l10-14 15-3 6-12M120 12l-6 16 8 10-4 14 9 8M170 96l14-6 8 9 18-5M150 140l4-14 12-6M92 70l12 4 6-8 14 2M200 30l-10 12 4 10'/%3E%3C/svg%3E");
+  background-size: 220px 140px;
 }
 
 /* Dashed lane line divider */
 .lane-line {
   height: 3px;
-  background-image: linear-gradient(90deg, var(--color-ink) 0 54%, transparent 54% 100%);
-  background-size: 20px 3px;
+  background-image: linear-gradient(90deg, var(--color-lane) 0 55%, transparent 55% 100%);
+  background-size: 22px 3px;
   background-repeat: repeat-x;
-  opacity: 0.35;
-}
-
-.lane-line-light {
-  height: 3px;
-  background-image: linear-gradient(90deg, var(--color-paper) 0 54%, transparent 54% 100%);
-  background-size: 20px 3px;
-  background-repeat: repeat-x;
-  opacity: 0.7;
+  opacity: 0.55;
 }
 
 .lane-line-v {
   width: 3px;
-  background-image: linear-gradient(180deg, var(--color-paper) 0 55%, transparent 55% 100%);
+  background-image: linear-gradient(180deg, var(--color-lane) 0 55%, transparent 55% 100%);
   background-size: 3px 22px;
   background-repeat: repeat-y;
 }
 
-/* Logo-pure risograph hazard tape (Hot Pink + Xerox Black — zero extraneous yellow) */
+/* Caution tape strip for overlaps */
 .caution-tape {
   background-image: repeating-linear-gradient(
     -45deg,
-    var(--color-pink) 0 9px,
-    var(--color-ink) 9px 18px
+    var(--color-signal) 0 10px,
+    var(--color-ink) 10px 20px
   );
 }
 
-/* Xerox halftone asphalt strip (roads, route progress track, map banners) */
+/* Asphalt band surface (roads, docks, top bars) */
 .asphalt-band {
-  background-color: var(--color-ink);
-  background-image: radial-gradient(rgb(255 253 248 / 0.14) 0.9px, transparent 1.35px);
-  background-size: 4.5px 4.5px;
+  background-color: #161618;
+  background-image: radial-gradient(rgb(255 255 255 / 0.07) 0.9px, transparent 1.3px);
+  background-size: 4px 4px;
 }
 
-/* Printed road signs on paper: bold ink outline, crisp inner print hairline, soft lifted shadow */
+/* Road signs: colored face, inset contrasting border line, soft drop */
 .road-sign {
   position: relative;
   border-radius: var(--radius-sign);
   background: var(--sign-face);
   color: var(--sign-ink);
-  border: 2px solid var(--color-ink);
   box-shadow:
-    inset 0 0 0 2px var(--sign-face),
-    inset 0 0 0 3.5px var(--sign-line),
-    0 2px 3px rgb(20 20 20 / 0.1),
-    0 8px 16px -8px rgb(20 20 20 / 0.28);
+    inset 0 0 0 3px var(--sign-face),
+    inset 0 0 0 5px var(--sign-line),
+    0 8px 14px -8px rgb(0 0 0 / 0.7);
 }
-
 .sign-green { --sign-face: var(--color-arrow); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
 .sign-pink { --sign-face: var(--color-pink); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
-.sign-pink-soft { --sign-face: var(--color-pink-soft); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
-.sign-blue { --sign-face: var(--color-ultramarine); --sign-line: var(--color-paper); --sign-ink: var(--color-paper); }
+.sign-yellow { --sign-face: var(--color-signal); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
+.sign-blue { --sign-face: var(--color-ultramarine); --sign-line: var(--color-paper); --sign-ink: #ffffff; }
 .sign-paper { --sign-face: var(--color-paper); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
-.sign-paper-blue { --sign-face: var(--color-paper); --sign-line: var(--color-ultramarine); --sign-ink: var(--color-ultramarine); }
-.sign-ink,
-.sign-asphalt { --sign-face: var(--color-ink); --sign-line: var(--color-paper); --sign-ink: var(--color-paper); }
-.sign-stop { --sign-face: var(--color-pink-deep); --sign-line: var(--color-paper); --sign-ink: var(--color-paper); }
-/* Legacy tone classes mapped strictly onto logo 5 inks */
-.sign-yellow { --sign-face: var(--color-pink-soft); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
-.sign-mint { --sign-face: var(--color-pink-soft); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
+.sign-mint { --sign-face: var(--color-mint); --sign-line: var(--color-ink); --sign-ink: var(--color-ink); }
+.sign-stop { --sign-face: var(--color-stop); --sign-line: var(--color-paper); --sign-ink: var(--color-ink); }
+.sign-asphalt { --sign-face: var(--color-asphalt-raised); --sign-line: var(--color-lane); --sign-ink: var(--color-lane); }
 
-/* Printed vertical Xerox-black halftone road spine cutting down the paper sheet */
+/* Vertical road spine used by the lineup + program timelines */
 .road-spine {
-  background-color: var(--color-ink);
+  background-color: #1a1a1c;
   background-image:
-    linear-gradient(180deg, var(--color-paper) 0 55%, transparent 55% 100%),
-    radial-gradient(rgb(255 253 248 / 0.16) 0.9px, transparent 1.35px);
-  background-size: 3px 22px, 4.5px 4.5px;
+    linear-gradient(180deg, var(--color-lane) 0 55%, transparent 55% 100%),
+    radial-gradient(rgb(255 255 255 / 0.08) 0.9px, transparent 1.3px);
+  background-size: 3px 22px, 4px 4px;
   background-repeat: repeat-y, repeat;
   background-position: center top, 0 0;
   box-shadow:
-    inset 3px 0 0 var(--color-paper),
-    inset -3px 0 0 var(--color-paper),
-    0 0 0 2px var(--color-ink),
-    0 0 0 5px var(--color-paper),
-    0 8px 16px -8px rgb(20 20 20 / 0.35);
+    inset 3px 0 0 var(--color-lane),
+    inset -3px 0 0 var(--color-lane),
+    0 0 0 3px var(--color-paper);
 }
 
-/* Rubber ink stamp ("NU RATEZ", "PROTEJAT", "LIVE") */
+/* Ink stamp ("NU RATEZ", "PROTEJAT") */
 .stamp {
   display: inline-flex;
   align-items: center;
   gap: 0.3em;
   border-radius: 6px;
-  padding: 0.24em 0.58em;
+  padding: 0.2em 0.55em;
   font-family: var(--font-mono);
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--color-ultramarine);
   background: var(--color-paper);
-  border: 2px solid var(--color-ultramarine);
-  box-shadow:
-    inset 0 0 0 1.5px var(--color-paper),
-    inset 0 0 0 2.5px rgb(46 51 230 / 0.35),
-    0 2px 6px -2px rgb(46 51 230 / 0.25);
-}
-
-.stamp-green {
-  color: var(--color-ink);
-  background: var(--color-arrow);
-  border-color: var(--color-ink);
-  box-shadow:
-    inset 0 0 0 1.5px var(--color-arrow),
-    inset 0 0 0 2.5px rgb(20 20 20 / 0.35),
-    0 2px 6px -2px rgb(20 20 20 / 0.22);
-}
-
-.stamp-ink {
-  color: var(--color-paper);
-  background: var(--color-ink);
-  border-color: var(--color-ink);
-  box-shadow:
-    inset 0 0 0 1.5px var(--color-ink),
-    inset 0 0 0 2.5px rgb(255 253 248 / 0.35),
-    0 2px 6px -2px rgb(20 20 20 / 0.28);
-}
-
-/* Serrated receipt tear edges for the printed Route Queue Pass */
-.receipt-tooth-top {
-  height: 10px;
-  background-image: linear-gradient(135deg, var(--receipt-cut-bg, var(--color-arrow-soft)) 50%, transparent 50%),
-    linear-gradient(225deg, var(--receipt-cut-bg, var(--color-arrow-soft)) 50%, transparent 50%);
-  background-position: top left;
-  background-size: 14px 10px;
-  background-repeat: repeat-x;
-}
-
-.receipt-tooth-bottom {
-  height: 10px;
-  background-image: linear-gradient(315deg, var(--receipt-cut-bg, var(--color-arrow-soft)) 50%, transparent 50%),
-    linear-gradient(45deg, var(--receipt-cut-bg, var(--color-arrow-soft)) 50%, transparent 50%);
-  background-position: bottom left;
-  background-size: 14px 10px;
-  background-repeat: repeat-x;
+  box-shadow: inset 0 0 0 2px var(--color-ultramarine);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -391,19 +276,10 @@
   }
 }
 
-@keyframes ticker-marquee {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
 @keyframes beacon {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgb(45 190 78 / 0.6);
+    box-shadow: 0 0 0 0 rgb(45 190 78 / 0.55);
   }
   50% {
     box-shadow: 0 0 0 6px rgb(45 190 78 / 0);
@@ -413,10 +289,10 @@
 @keyframes wave-bob {
   0%,
   100% {
-    transform: translateY(0) rotate(-0.8deg);
+    transform: translateY(0) rotate(-1deg);
   }
   50% {
-    transform: translateY(-2.5px) rotate(0.8deg);
+    transform: translateY(-3px) rotate(1deg);
   }
 }
 
@@ -439,7 +315,7 @@
 }
 
 .anim-qr-sweep {
-  animation: qr-sweep 6.5s ease-in-out 4.4s infinite;
+  animation: qr-sweep 6.5s ease-in-out 4.6s infinite;
 }
 
 .anim-lane-scroll {
@@ -450,26 +326,22 @@
   animation: lane-scroll-x 1.2s linear infinite;
 }
 
-.anim-ticker {
-  animation: ticker-marquee 24s linear infinite;
-}
-
 .anim-beacon {
   animation: beacon 1.8s ease-in-out infinite;
 }
 
 .anim-wave-bob {
-  animation: wave-bob 3.4s ease-in-out infinite;
+  animation: wave-bob 3.2s ease-in-out infinite;
 }
 
-/* Reduced motion: drop decorative loops only; state transitions remain clear via useBrandMotion */
+/* Reduced motion: drop decorative loops only. Component state changes
+   are handled per-component (crossfades / instant swaps) via useBrandMotion. */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
   .anim-lane-scroll,
   .anim-lane-scroll-x,
-  .anim-ticker,
   .anim-beacon,
   .anim-wave-bob,
   .anim-qr-sweep {

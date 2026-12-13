@@ -10,7 +10,16 @@ import '@fontsource/overpass-mono/latin-ext-600.css';
 import '@fontsource/overpass-mono/latin-700.css';
 import '@fontsource/overpass-mono/latin-ext-700.css';
 import App from '@/App';
+import '@fontsource/barlow-condensed/latin-700.css';
+import '@fontsource/barlow-condensed/latin-ext-700.css';
+import '@fontsource-variable/manrope/wght.css';
 import '@/index.css';
+import '@fontsource/anton/latin-400.css';
+import '@fontsource/anton/latin-ext-400.css';
+import '@fontsource-variable/archivo/wght.css';
+import '@/night.css';
+import '@/system.css';
+import '@/surfaces.css';
 
 const rootElement = document.getElementById('root');
 
